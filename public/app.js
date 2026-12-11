@@ -37,7 +37,7 @@ async function start() {
   const config = await (await fetch("/__/firebase/init.json", { cache: "no-store" })).json();
   const app = initializeApp(config);
   const auth = initializeAuth(app, { persistence: inMemoryPersistence });
-  const db = initializeFirestore(app, { localCache: memoryLocalCache() });
+  const db = initializeFirestore(app, { localCache: memoryLocalCache() }, "chat");
   const messagesCol = collection(db, "messages");
 
   let roomId = null;

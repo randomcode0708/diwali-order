@@ -9,6 +9,7 @@ messages at once with **Delete chat now**.
 
 ```
 firebase.json            Hosting (Cache-Control: no-store on every route) + Firestore config
+                         (Firestore database ID: chat)
 .firebaserc              Firebase project ID (diwali-order; change it if yours differs)
 firestore.rules          Security rules
 firestore.indexes.json   Index for the room query (roomId + expireAt)
@@ -56,7 +57,8 @@ rules. Its files have been removed from this repo. To remove it from Firebase:
    ```
 2. In the Firebase console:
    - **Authentication → Sign-in method → Anonymous → Enable.**
-   - **Firestore Database → Create database** (production mode, pick a location).
+   - **Firestore Database → Create database** with the database ID `chat`
+     (the app and `firebase.json` use `chat`, not `(default)`).
    - **Project settings → Your apps**: make sure there is a Web app.
 3. From this folder (only needed once; `firebase.json` and `.firebaserc` are
    already here, so answer "No" to overwriting `firestore.rules`,
@@ -73,11 +75,11 @@ rules. Its files have been removed from this repo. To remove it from Firebase:
 5. Turn on the TTL policy (needs the Google Cloud CLI, signed in with
    `gcloud auth login`):
    ```bash
-   gcloud firestore fields ttls update expireAt --collection-group=messages --enable-ttl --project=diwali-order
+   gcloud firestore fields ttls update expireAt --collection-group=messages --enable-ttl --database=chat --project=diwali-order
    ```
    Check it with:
    ```bash
-   gcloud firestore fields ttls list --project=diwali-order
+   gcloud firestore fields ttls list --database=chat --project=diwali-order
    ```
    TTL can take up to about 24 hours after expiry to delete a document, so
    the app also filters `expireAt > now` in every query.
