@@ -86,6 +86,13 @@ rules. Its files have been removed from this repo. To remove it from Firebase:
 6. Open `https://diwali-order.web.app` on a phone, install it from the browser
    menu, then open it from the home screen.
 
+## Using it in a browser tab
+
+Open `https://diwali-order.web.app/?browser=1` to skip the install screen.
+The app removes `?browser=1` from the address bar straight away, but the
+browser may already have saved the full link in its history. A reload
+(back to plain `/`) shows the install screen again.
+
 ## What this app can and can't do
 
 **It does:**

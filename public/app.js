@@ -7,13 +7,17 @@ const RETENTION_MS = 24 * 60 * 60 * 1000; // messages expire after 24 hours
 
 const $ = (id) => document.getElementById(id);
 
+// ?browser=1 skips the install gate (read before the URL is cleaned below).
+const browserBypass = new URLSearchParams(location.search).get("browser") === "1";
+
 // Keep a single URL: drop any path, query or hash. Never pushState.
 if (location.pathname !== "/" || location.search || location.hash) {
   history.replaceState(null, "", "/");
 }
 
 const installed =
-  matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  matchMedia("(display-mode: standalone)").matches || navigator.standalone === true ||
+  browserBypass;
 
 if (!installed) {
   $("install").hidden = false; // Firebase is not loaded or initialised
