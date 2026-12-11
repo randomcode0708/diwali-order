@@ -1,0 +1,37 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /messages/{messageId} {
+      // Any signed-in (anonymous) user may read.
+      allow read: if request.auth != null;
+
+      // Create: own uid, 1-1000 characters, expireAt a future timestamp
+      // no more than 25 hours ahead (retention is 24 hours).
+      allow create: if request.auth != null
+        && request.resource.data.keys().hasOnly(['roomId', 'uid', 'text', 'createdAt', 'expireAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.roomId is string
+        && request.resource.data.roomId.size() >= 4
+        && request.resource.data.roomId.size() <= 64
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expireAt is timestamp
+        && request.resource.data.expireAt > request.time
+        && request.resource.data.expireAt <= request.time + duration.value(25, 'h');
+
+      // Delete: anyone in the room (any signed-in user), so
+      // "Delete chat now" removes everyone's messages.
+      allow delete: if request.auth != null;
+
+      // No updates.
+    }
+
+    // Deny everything else.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

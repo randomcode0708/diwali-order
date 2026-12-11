@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#1f2937">
+  <title>Chat</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <!-- Shown when the page is opened in a normal browser tab -->
+  <section id="install" hidden>
+    <h1>Install this app to use it</h1>
+    <p>This chat only runs from your home screen.</p>
+    <h2>Android (Chrome)</h2>
+    <ol>
+      <li>Tap the browser menu <b>⋮</b> (top right).</li>
+      <li>Tap <b>Add to Home screen</b> or <b>Install app</b>.</li>
+      <li>Open the app from your home screen.</li>
+    </ol>
+    <h2>iPhone (Safari)</h2>
+    <ol>
+      <li>Tap <b>Share</b> (the square with an arrow).</li>
+      <li>Tap <b>Add to Home Screen</b>.</li>
+      <li>Open the app from your home screen.</li>
+    </ol>
+    <p class="note">Your browser will not show an install pop-up by itself. Use the menu as above.</p>
+  </section>
+
+  <!-- Enter a room code -->
+  <section id="join" hidden>
+    <h1>Join a room</h1>
+    <form id="join-form" autocomplete="off">
+      <input id="room" type="text" placeholder="Room code" minlength="4" maxlength="64"
+             required autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+      <button type="submit">Join</button>
+    </form>
+    <p id="join-error" class="error"></p>
+  </section>
+
+  <!-- Chat -->
+  <section id="chat" hidden>
+    <header>
+      <button id="leave" type="button">Leave</button>
+      <button id="delete" type="button" class="danger">Delete chat now</button>
+    </header>
+    <ul id="messages"></ul>
+    <form id="send-form" autocomplete="off">
+      <input id="text" type="text" placeholder="Message" maxlength="1000" required
+             autocomplete="off" autocorrect="off" spellcheck="false">
+      <button type="submit">Send</button>
+    </form>
+  </section>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
