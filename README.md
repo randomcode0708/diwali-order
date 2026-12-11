@@ -1,4 +1,4 @@
-# Private Chat
+# Webx Connect (private chat)
 
 A small, real-time chat on Firebase (Hosting, Firestore, email/password Auth).
 Everyone shares one room. Only listed people can get in: you type your 6-digit
@@ -9,7 +9,7 @@ anyone in the room can delete all messages at once with **Delete chat now**.
 ## Files
 
 ```
-firebase.json            Hosting (Cache-Control: no-store on every route) + Firestore config
+firebase.json            Hosting site webx-connect (Cache-Control: no-store on every route) + Firestore config
                          (Firestore database ID: chat)
 .firebaserc              Firebase project ID (diwali-order; change it if yours differs)
 firestore.rules          Security rules
@@ -115,7 +115,7 @@ rules. Its files have been removed from this repo. To remove it from Firebase:
    ```
    TTL can take up to about 24 hours after expiry to delete a document, so
    the app also filters `expireAt > now` in every query.
-6. Open `https://diwali-order.web.app` on a phone, install it from the browser
+6. Open `https://webx-connect.web.app` on a phone, install it from the browser
    menu, then open it from the home screen.
 
 ## Online status
@@ -129,7 +129,7 @@ Firestore writes a minute.
 
 ## Using it in a browser tab
 
-Open `https://diwali-order.web.app/?browser=1` to skip the install screen.
+Open `https://webx-connect.web.app/?browser=1` to skip the install screen.
 The app removes `?browser=1` from the address bar straight away, but the
 browser may already have saved the full link in its history. A reload
 (back to plain `/`) shows the install screen again.

@@ -1,6 +1,6 @@
 {
-  "name": "Authenticator",
-  "short_name": "Authenticator",
+  "name": "Webx Connect",
+  "short_name": "Webx Connect",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
