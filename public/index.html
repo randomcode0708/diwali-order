@@ -36,8 +36,14 @@
   <section id="login" hidden>
     <h1>Enter your code</h1>
     <form id="code-form" autocomplete="off">
-      <input id="code" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
-             placeholder="6-digit code" required autocomplete="off">
+      <div id="digits">
+        <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 1">
+        <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 2">
+        <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 3">
+        <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 4">
+        <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 5">
+        <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 6">
+      </div>
       <button type="submit">Enter</button>
     </form>
     <p id="login-error" class="error"></p>

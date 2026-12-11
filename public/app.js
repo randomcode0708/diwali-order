@@ -68,13 +68,40 @@ async function start() {
 
   // Login screen: just a code. The code is tried against each person's
   // account in turn (Firebase checks it); the one it opens decides who you are.
+  const boxes = [...document.querySelectorAll("#digits input")];
+  const clearCode = () => { boxes.forEach((b) => { b.value = ""; }); };
   $("login").hidden = false;
-  $("code").focus();
+  boxes[0].focus();
+
+  // Six one-digit boxes: typing moves forward, backspace moves back,
+  // pasting a whole code fills them all, and the sixth digit submits.
+  boxes.forEach((box, i) => {
+    box.addEventListener("input", () => {
+      const digits = box.value.replace(/\D/g, "");
+      if (digits.length > 1) { // paste or autofill of several digits
+        digits.slice(0, 6 - i).split("").forEach((d, j) => { boxes[i + j].value = d; });
+      } else {
+        box.value = digits;
+      }
+      const next = boxes.find((b) => !b.value);
+      if (next) { if (box.value) next.focus(); }
+      else $("code-form").requestSubmit();
+    });
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Backspace" && !box.value && i > 0) {
+        boxes[i - 1].value = "";
+        boxes[i - 1].focus();
+        e.preventDefault();
+      }
+    });
+    box.addEventListener("focus", () => box.select());
+  });
 
   $("code-form").addEventListener("submit", (e) => {
     e.preventDefault();
-    const code = $("code").value.trim();
-    $("code").value = "";
+    const code = boxes.map((b) => b.value).join("");
+    clearCode();
+    boxes[0].focus();
     if (!/^\d{6}$/.test(code)) {
       $("login-error").textContent = "Enter your 6-digit code.";
       return;
@@ -239,7 +266,7 @@ async function start() {
     $("people").replaceChildren();
     $("me").replaceChildren();
     $("text").value = "";
-    $("code").value = "";
+    clearCode();
     $("chat").hidden = true;
     $("login-error").textContent = "";
     $("login").hidden = false;
