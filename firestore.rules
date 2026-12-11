@@ -46,6 +46,19 @@ service cloud.firestore {
         && request.resource.data.expireAt <= request.time + duration.value(25, 'h');
     }
 
+    // Read receipts: one doc per member (ID = their email). Holds the
+    // createdAt of the newest message they have received and seen.
+    match /receipts/{email} {
+      allow read: if isMember();
+      allow create, update: if isMember()
+        && email == request.auth.token.email
+        && request.resource.data.keys().hasOnly(['deliveredUpTo', 'readUpTo'])
+        && request.resource.data.deliveredUpTo is timestamp
+        && request.resource.data.readUpTo is timestamp
+        && request.resource.data.deliveredUpTo <= request.time
+        && request.resource.data.readUpTo <= request.time;
+    }
+
     // Deny everything else.
     match /{document=**} {
       allow read, write: if false;

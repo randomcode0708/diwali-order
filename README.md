@@ -127,6 +127,20 @@ offline; if a phone kills the app first, it shows as offline about a minute
 later. Each open app costs about two
 Firestore writes a minute.
 
+## Sent, delivered and read
+
+Your own messages show a clock while sending, one tick once saved on the
+server, two grey ticks once the other person's app has received it, and two
+indigo ticks once it has been on their screen while the app was in focus.
+With more than two people, delivered/read means everyone else.
+
+Each person has one `receipts/{email}` record holding the `createdAt` of the
+newest message their app has received (`deliveredUpTo`) and seen
+(`readUpTo`). It only moves forward, so it costs a write only when new
+messages arrive or are seen. Because the app signs out whenever it is hidden,
+it only receives messages while open, so "delivered" and "read" usually
+happen together.
+
 ## Using it in a browser tab
 
 Open `https://webx-connect.web.app/?browser=1` to skip the install screen.

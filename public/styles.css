@@ -120,6 +120,10 @@ button.danger:hover { background: #fdf3f4; border-color: #f3d6db; }
 #messages .meta { display: block; font-size: 12px; color: var(--muted); margin-bottom: 0.15rem; }
 #messages .meta b { color: var(--text); font-weight: 600; margin-right: 0.5rem; }
 #messages a { color: var(--brand); text-decoration: underline; }
+#messages .tick { float: right; margin: 0.35rem -0.25rem -0.2rem 0.5rem; line-height: 0; color: var(--muted); }
+#messages .tick svg { width: 16px; height: 16px; }
+#messages .tick.delivered svg, #messages .tick.read svg { width: 20px; }
+#messages .tick.read { color: var(--brand); }
 
 /* Compose box */
 #send-form {
