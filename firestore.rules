@@ -9,11 +9,13 @@ service cloud.firestore {
       // Create: own uid, 1-1000 characters, expireAt a future timestamp
       // no more than 25 hours ahead (retention is 24 hours).
       allow create: if request.auth != null
-        && request.resource.data.keys().hasOnly(['roomId', 'uid', 'text', 'createdAt', 'expireAt'])
+        && request.resource.data.keys().hasOnly(['roomId', 'uid', 'code', 'text', 'createdAt', 'expireAt'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.roomId is string
         && request.resource.data.roomId.size() >= 4
         && request.resource.data.roomId.size() <= 64
+        && request.resource.data.code is string
+        && request.resource.data.code.matches('^[A-Z0-9]{6}$')
         && request.resource.data.text is string
         && request.resource.data.text.size() > 0
         && request.resource.data.text.size() <= 1000
@@ -27,6 +29,21 @@ service cloud.firestore {
       allow delete: if request.auth != null;
 
       // No updates.
+    }
+
+    // Presence: one doc per user code, refreshed every 30 seconds.
+    // The doc ID is the code; any signed-in user may write it with their own uid.
+    match /presence/{code} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && code.matches('^[A-Z0-9]{6}$')
+        && request.resource.data.keys().hasOnly(['uid', 'online', 'lastSeen', 'expireAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.online is bool
+        && request.resource.data.lastSeen == request.time
+        && request.resource.data.expireAt is timestamp
+        && request.resource.data.expireAt > request.time
+        && request.resource.data.expireAt <= request.time + duration.value(25, 'h');
     }
 
     // Deny everything else.

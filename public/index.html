@@ -35,8 +35,11 @@
   <!-- Chat -->
   <section id="chat" hidden>
     <header>
-      <span id="me"></span>
-      <button id="delete" type="button" class="danger">Delete chat now</button>
+      <div class="top">
+        <span id="me"></span>
+        <button id="delete" type="button" class="danger">Delete chat now</button>
+      </div>
+      <ul id="people"></ul>
     </header>
     <ul id="messages"></ul>
     <form id="send-form" autocomplete="off">

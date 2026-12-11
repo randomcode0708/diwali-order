@@ -33,8 +33,8 @@ async function start() {
   ]);
   const { initializeAuth, inMemoryPersistence, signInAnonymously, signOut } = authMod;
   const {
-    initializeFirestore, memoryLocalCache, collection, query, where, orderBy,
-    onSnapshot, addDoc, getDocs, writeBatch, serverTimestamp, Timestamp,
+    initializeFirestore, memoryLocalCache, collection, doc, query, where, orderBy,
+    onSnapshot, addDoc, setDoc, getDocs, writeBatch, serverTimestamp, Timestamp,
   } = fs;
 
   // Firebase Hosting serves this project's web config at this reserved URL.
@@ -43,24 +43,36 @@ async function start() {
   const auth = initializeAuth(app, { persistence: inMemoryPersistence });
   const db = initializeFirestore(app, { localCache: memoryLocalCache() }, "chat");
   const messagesCol = collection(db, "messages");
+  const presenceCol = collection(db, "presence");
 
   const ROOM_ID = "main"; // one shared room for everyone
-  let unsubscribe = null;
-  let latest = []; // last snapshot, kept in memory only
-  let queue = Promise.resolve(); // runs join/leave one after another
+  const HEARTBEAT_MS = 30 * 1000; // how often we say "still here"
+  const ONLINE_MS = 75 * 1000; // no heartbeat for this long = offline
+  const SHOW_OFFLINE_MS = 60 * 60 * 1000; // list offline people for 1 hour
 
-  // A user's code is the start of their anonymous ID: random, and new
-  // every time the app is opened.
-  const codeOf = (uid) => uid.slice(0, 6).toUpperCase();
+  // Random code for this person. Kept in memory only, so it stays the same
+  // while the app is open (even when it is hidden and shown again) and is
+  // new each time the app is started.
+  const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const myCode = Array.from(crypto.getRandomValues(new Uint8Array(6)),
+    (n) => ALPHABET[n % ALPHABET.length]).join("");
+
+  let unsubMessages = null;
+  let unsubPresence = null;
+  let messages = []; // last snapshots, kept in memory only
+  let people = [];
+  let connected = false;
+  let queue = Promise.resolve(); // runs join/leave one after another
 
   $("send-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = $("text").value.trim();
-    if (!text || !unsubscribe || !auth.currentUser) return;
+    if (!text || !unsubMessages || !auth.currentUser) return;
     $("text").value = "";
     await addDoc(messagesCol, {
       roomId: ROOM_ID,
       uid: auth.currentUser.uid,
+      code: myCode,
       text: text.slice(0, 1000),
       createdAt: serverTimestamp(),
       expireAt: Timestamp.fromMillis(Date.now() + RETENTION_MS),
@@ -68,7 +80,7 @@ async function start() {
   });
 
   $("delete").addEventListener("click", async () => {
-    if (!unsubscribe || !confirm("Delete every message for everyone?")) return;
+    if (!unsubMessages || !confirm("Delete every message for everyone?")) return;
     // No expireAt filter here: expired but not yet removed messages go too.
     const snap = await getDocs(query(messagesCol, where("roomId", "==", ROOM_ID)));
     for (let i = 0; i < snap.docs.length; i += 500) {
@@ -84,15 +96,28 @@ async function start() {
     if (document.visibilityState === "hidden") leave();
     else join();
   });
+  addEventListener("online", renderPeople);
+  addEventListener("offline", renderPeople);
 
-  // Hide messages that expire while the app is open.
-  setInterval(render, 30 * 1000);
+  setInterval(() => { if (unsubPresence) beat(true); }, HEARTBEAT_MS);
+  // Hide expired messages and update "last seen" while the app is open.
+  setInterval(() => { renderMessages(); renderPeople(); }, 15 * 1000);
 
   join();
 
+  function beat(online) {
+    if (!auth.currentUser) return Promise.resolve();
+    return setDoc(doc(presenceCol, myCode), {
+      uid: auth.currentUser.uid,
+      online,
+      lastSeen: serverTimestamp(),
+      expireAt: Timestamp.fromMillis(Date.now() + RETENTION_MS),
+    }).catch(() => {});
+  }
+
   function join() {
     queue = queue.then(async () => {
-      if (unsubscribe || document.visibilityState === "hidden") return;
+      if (unsubMessages || document.visibilityState === "hidden") return;
       $("status").textContent = "Connecting…";
       $("status").hidden = false;
       $("chat").hidden = true;
@@ -102,7 +127,6 @@ async function start() {
         $("status").textContent = "Could not connect. Close and reopen the app.";
         return;
       }
-      $("me").textContent = "You: " + codeOf(auth.currentUser.uid);
       // TTL deletion can lag by ~24h, so filter expired messages in the query.
       const q = query(
         messagesCol,
@@ -110,46 +134,111 @@ async function start() {
         where("expireAt", ">", Timestamp.now()),
         orderBy("expireAt"),
       );
-      unsubscribe = onSnapshot(q, (snap) => {
-        latest = snap.docs.map((d) => d.data());
-        render();
+      unsubMessages = onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+        connected = !snap.metadata.fromCache;
+        messages = snap.docs.map((d) => d.data());
+        renderMessages();
+        renderPeople();
       }, () => leave());
+      unsubPresence = onSnapshot(
+        query(presenceCol, where("expireAt", ">", Timestamp.now())),
+        (snap) => {
+          people = snap.docs.map((d) => ({ code: d.id, ...d.data() }));
+          renderPeople();
+        },
+        () => {},
+      );
+      beat(true);
       $("status").hidden = true;
       $("chat").hidden = false;
     });
   }
 
-  function render() {
+  function renderMessages() {
     const list = $("messages");
     list.replaceChildren();
     const now = Date.now();
-    const me = auth.currentUser && auth.currentUser.uid;
-    for (const m of latest) {
+    for (const m of messages) {
       if (!m.expireAt || m.expireAt.toMillis() <= now) continue;
+      const code = m.code || m.uid.slice(0, 6).toUpperCase();
       const li = document.createElement("li");
       const who = document.createElement("span");
       who.className = "who";
-      who.textContent = codeOf(m.uid);
+      who.textContent = code;
       const body = document.createElement("span");
       body.textContent = m.text; // textContent: never parse message text as HTML
       li.append(who, body);
-      if (m.uid === me) li.className = "mine";
+      if (code === myCode) li.className = "mine";
       list.append(li);
     }
     list.scrollTop = list.scrollHeight;
   }
 
+  function renderPeople() {
+    const meOnline = connected && navigator.onLine;
+    $("me").replaceChildren(
+      dot(meOnline), "You: " + myCode + (meOnline ? " · online" : " · offline"),
+    );
+
+    const now = Date.now();
+    const others = people
+      .filter((p) => p.code !== myCode)
+      .map((p) => {
+        const seen = p.lastSeen ? p.lastSeen.toMillis() : 0;
+        return { code: p.code, seen, online: p.online && now - seen < ONLINE_MS };
+      })
+      .filter((p) => p.online || now - p.seen < SHOW_OFFLINE_MS)
+      .sort((a, b) => (b.online - a.online) || (b.seen - a.seen));
+
+    const list = $("people");
+    list.replaceChildren();
+    if (!others.length) {
+      list.append(item(null, "No one else yet"));
+      return;
+    }
+    for (const p of others) {
+      list.append(item(p.online,
+        p.code + (p.online ? " · online" : " · offline, seen " + ago(now - p.seen))));
+    }
+  }
+
+  function item(online, text) {
+    const li = document.createElement("li");
+    if (online !== null) li.append(dot(online));
+    li.append(text);
+    return li;
+  }
+
+  function dot(online) {
+    const d = document.createElement("span");
+    d.className = online ? "dot on" : "dot";
+    return d;
+  }
+
+  function ago(ms) {
+    const m = Math.round(ms / 60000);
+    if (m < 1) return "just now";
+    if (m < 60) return m + " min ago";
+    return Math.round(m / 60) + " h ago";
+  }
+
   function leave() {
-    // Clear the screen right away, then sign out.
-    latest = [];
+    // Clear the screen right away, then mark offline and sign out.
+    messages = [];
+    people = [];
+    connected = false;
     $("messages").replaceChildren();
+    $("people").replaceChildren();
+    $("me").replaceChildren();
     $("text").value = "";
-    $("me").textContent = "";
     $("chat").hidden = true;
     queue = queue.then(async () => {
-      if (unsubscribe) unsubscribe();
-      unsubscribe = null;
-      if (auth.currentUser) await signOut(auth).catch(() => {});
+      if (!unsubMessages) return;
+      unsubMessages();
+      unsubPresence();
+      unsubMessages = unsubPresence = null;
+      await beat(false);
+      await signOut(auth).catch(() => {});
     });
   }
 }
