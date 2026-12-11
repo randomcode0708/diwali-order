@@ -27,7 +27,8 @@ if (!installed) {
 
 // The people allowed in. To add someone, create the account in Firebase
 // (Authentication → Users → Add user, email name@chat.invalid, password =
-// their 6-digit code), add them here and to MEMBERS in firestore.rules.
+// their 6-digit code; every code must be different), add them here and to
+// isMember() in firestore.rules.
 const USERS = [
   { name: "Saurabh", email: "saurabh@chat.invalid" },
   { name: "Anil", email: "anil@chat.invalid" },
@@ -63,51 +64,41 @@ async function start() {
   let messages = []; // last snapshots, kept in memory only
   let people = [];
   let connected = false;
-  let chosen = null; // the user picked on the login screen
   let queue = Promise.resolve(); // runs login/leave one after another
 
-  // Login screen: one button per person, then their code.
-  for (const u of USERS) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = u.name;
-    b.addEventListener("click", () => pick(u));
-    $("names").append(b);
-  }
-  $("back").addEventListener("click", () => pick(null));
-  pick(null);
+  // Login screen: just a code. The code is tried against each person's
+  // account in turn (Firebase checks it); the one it opens decides who you are.
   $("login").hidden = false;
-
-  function pick(u) {
-    chosen = u;
-    $("login-error").textContent = "";
-    $("code").value = "";
-    $("names").hidden = !!u;
-    $("code-form").hidden = !u;
-    $("login-title").textContent = u ? "Code for " + u.name : "Who are you?";
-    if (u) $("code").focus();
-  }
+  $("code").focus();
 
   $("code-form").addEventListener("submit", (e) => {
     e.preventDefault();
     const code = $("code").value.trim();
     $("code").value = "";
-    if (!chosen || !/^\d{6}$/.test(code)) {
+    if (!/^\d{6}$/.test(code)) {
       $("login-error").textContent = "Enter your 6-digit code.";
       return;
     }
-    const user = chosen;
     queue = queue.then(async () => {
       $("login-error").textContent = "Checking…";
-      try {
-        await signInWithEmailAndPassword(auth, user.email, code);
-      } catch (err) {
-        $("login-error").textContent = err.code === "auth/too-many-requests"
-          ? "Too many tries. Wait a few minutes."
-          : "Wrong code.";
+      let ok = false;
+      for (const u of USERS) {
+        try {
+          await signInWithEmailAndPassword(auth, u.email, code);
+          ok = true;
+          break;
+        } catch (err) {
+          if (err.code === "auth/too-many-requests") {
+            $("login-error").textContent = "Too many tries. Wait a few minutes.";
+            return;
+          }
+        }
+      }
+      if (!ok) {
+        $("login-error").textContent = "Wrong code.";
         return;
       }
-      pick(null);
+      $("login-error").textContent = "";
       $("login").hidden = true;
       listen();
       $("chat").hidden = false;
@@ -250,7 +241,7 @@ async function start() {
     $("text").value = "";
     $("code").value = "";
     $("chat").hidden = true;
-    pick(null);
+    $("login-error").textContent = "";
     $("login").hidden = false;
     queue = queue.then(async () => {
       if (unsubMessages) {

@@ -1,9 +1,9 @@
 # Private Chat
 
 A small, real-time chat on Firebase (Hosting, Firestore, email/password Auth).
-Everyone shares one room. Only listed people can get in: you tap your name and
-type your 6-digit code. The top bar shows who you are and whether each other
-person is online. Messages are deleted automatically after 24 hours, and
+Everyone shares one room. Only listed people can get in: you type your 6-digit
+code and the app works out who you are from it. The top bar shows who you are
+and whether each other person is online. Messages are deleted automatically after 24 hours, and
 anyone in the room can delete all messages at once with **Delete chat now**.
 
 ## Files
@@ -44,6 +44,9 @@ anonymous sign-in is turned off.
 **Change someone's code:** Firebase console → Authentication → Users → delete
 the user → **Add user** with the same email and the new code. Access follows
 the email, so nothing else needs changing.
+
+Every person's code must be different: the app tries the code against
+each account in turn, so a wrong code counts as a failed try on each.
 
 **Add someone:** Authentication → Users → **Add user** (`name@chat.invalid`
 and a 6-digit code). Then add them to `USERS` in `public/app.js` and to the
