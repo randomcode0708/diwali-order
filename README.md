@@ -1,14 +1,10 @@
 # Private Chat
 
-A small, real-time chat on Firebase (Hosting, Firestore, anonymous Auth).
-Everyone shares one room and goes straight in, with no login or code to type.
-Each person is shown by a random 6-character code. It is kept in memory only:
-it stays the same while the app is open (even when you switch away and back)
-and is new each time the app is started. The top bar shows your code and
-whether you are online, and everyone else's code with online/offline and
-when they were last seen.
-Messages are deleted automatically after 24 hours, and anyone can delete all
-messages at once with **Delete chat now**.
+A small, real-time chat on Firebase (Hosting, Firestore, email/password Auth).
+Everyone shares one room. Only listed people can get in: you tap your name and
+type your 6-digit code. The top bar shows who you are and whether each other
+person is online. Messages are deleted automatically after 24 hours, and
+anyone in the room can delete all messages at once with **Delete chat now**.
 
 ## Files
 
@@ -18,7 +14,7 @@ firebase.json            Hosting (Cache-Control: no-store on every route) + Fire
 .firebaserc              Firebase project ID (diwali-order; change it if yours differs)
 firestore.rules          Security rules
 firestore.indexes.json   Index for the room query (roomId + expireAt)
-public/index.html        Install screen, chat screen
+public/index.html        Install screen, login screen, chat screen
 public/app.js            All app logic
 public/styles.css
 public/manifest.json
@@ -33,9 +29,32 @@ Firebase Hosting serves for you, so there are no keys to paste in.
 - Room: one shared room (`roomId` "main").
 - Retention: 24 hours (`RETENTION_MS` in `app.js`; the rules allow at most 25 hours).
 - Message length: 1000 characters.
-- Delete: anyone signed in may delete any message. Anonymous users get a new
-  ID every time they open the app, so "author only" would stop people
-  deleting their own older messages.
+- People: Kavya (`kavya@chat.invalid`) and Rohan (`rohan@chat.invalid`).
+- Delete: any member may delete any message, so **Delete chat now** clears
+  the whole room.
+
+## People and codes
+
+Each person is a Firebase email/password account. The email is a made-up
+address ending in `.invalid`, a domain that can never receive mail, so no
+password-reset email can go anywhere. The password is the 6-digit code. The
+rules only let the emails listed in `firestore.rules` read or write, and
+anonymous sign-in is turned off.
+
+**Change someone's code:** Firebase console → Authentication → Users → delete
+the user → **Add user** with the same email and the new code. Access follows
+the email, so nothing else needs changing.
+
+**Add someone:** Authentication → Users → **Add user** (`name@chat.invalid`
+and a 6-digit code). Then add them to `USERS` in `public/app.js` and to the
+list in `isMember()` in `firestore.rules`, and run:
+```bash
+firebase deploy --only firestore,hosting
+```
+
+Firebase blocks a device for a while after repeated wrong codes, which slows
+guessing, but a 6-digit code is still a short password. Change a code if you
+think it has leaked.
 
 ## Remove the old order site first
 
@@ -61,7 +80,8 @@ rules. Its files have been removed from this repo. To remove it from Firebase:
    firebase login
    ```
 2. In the Firebase console:
-   - **Authentication → Sign-in method → Anonymous → Enable.**
+   - **Authentication → Sign-in method → Email/Password → Enable**, and
+     leave Anonymous off. Add the users as described above.
    - **Firestore Database → Create database** with the database ID `chat`
      (the app and `firebase.json` use `chat`, not `(default)`).
    - **Project settings → Your apps**: make sure there is a Web app.
@@ -82,7 +102,7 @@ rules. Its files have been removed from this repo. To remove it from Firebase:
    ```bash
    gcloud firestore fields ttls update expireAt --collection-group=messages --enable-ttl --database=chat --project=diwali-order
    ```
-   Do the same for the presence records:
+   Optionally do the same for the presence records:
    ```bash
    gcloud firestore fields ttls update expireAt --collection-group=presence --enable-ttl --database=chat --project=diwali-order
    ```
@@ -97,11 +117,11 @@ rules. Its files have been removed from this repo. To remove it from Firebase:
 
 ## Online status
 
-Each open app writes a small `presence/{code}` record every 30 seconds
-(`uid`, `online`, `lastSeen`, `expireAt`). Someone counts as online if their
+Each signed-in app writes a small `presence/{email}` record every 30 seconds
+(`online`, `lastSeen`, `expireAt`). Someone counts as online if their
 last update was under 75 seconds ago. When the app is hidden it marks itself
 offline; if a phone kills the app first, it shows as offline about a minute
-later. Offline people are listed for an hour. Each open app costs about two
+later. Each open app costs about two
 Firestore writes a minute.
 
 ## Using it in a browser tab
@@ -120,7 +140,7 @@ browser may already have saved the full link in its history. A reload
 - Send `Cache-Control: no-store` on every route.
 - Keep one URL (`/`).
 - Clear the messages from the screen and sign out whenever the app is hidden
-  or closed. When it is shown again it signs in with a new random code.
+  or closed. You log in again with your code when you come back.
 - Delete messages from the server after 24 hours (TTL), and hide them as soon
   as they expire.
 
@@ -133,11 +153,8 @@ browser may already have saved the full link in its history. A reload
   this app's code.
 - Act as a hard lock. The "installed app only" check is a soft gate that a
   technical user can get around (for example with browser dev tools).
-- Keep strangers out. There is no login: anyone who opens the site (with
-  `?browser=1`, or after installing it) can read and post in the room.
-- Tell people apart reliably. Codes are random per app start, not names.
-  Anyone can see every code, and a technical user could post or set
-  presence under someone else's code.
+- Act as strong security. Anyone who learns or guesses a 6-digit code gets
+  in as that person.
 - Stop screenshots, screen recording, keyboard learning or predictive text,
   notification previews, or network/DNS logs on the device, network or
   ISP. Google (Firebase) can see message contents on its servers.

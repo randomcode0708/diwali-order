@@ -30,7 +30,18 @@
     <p class="note">Your browser will not show an install pop-up by itself. Use the menu as above.</p>
   </section>
 
-  <p id="status" hidden></p>
+  <!-- Login: pick your name, enter your 6-digit code -->
+  <section id="login" hidden>
+    <h1 id="login-title">Who are you?</h1>
+    <div id="names"></div>
+    <form id="code-form" autocomplete="off" hidden>
+      <input id="code" type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"
+             placeholder="6-digit code" required autocomplete="off">
+      <button type="submit">Enter</button>
+      <button id="back" type="button" class="plain">Back</button>
+    </form>
+    <p id="login-error" class="error"></p>
+  </section>
 
   <!-- Chat -->
   <section id="chat" hidden>
