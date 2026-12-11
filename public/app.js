@@ -29,8 +29,8 @@ if (!installed) {
 // (Authentication → Users → Add user, email name@chat.invalid, password =
 // their 6-digit code), add them here and to MEMBERS in firestore.rules.
 const USERS = [
-  { name: "Kavya", email: "kavya@chat.invalid" },
-  { name: "Rohan", email: "rohan@chat.invalid" },
+  { name: "Saurabh", email: "saurabh@chat.invalid" },
+  { name: "Anil", email: "anil@chat.invalid" },
 ];
 const nameOf = (email) => (USERS.find((u) => u.email === email) || { name: "?" }).name;
 

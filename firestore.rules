@@ -6,7 +6,7 @@ service cloud.firestore {
     function isMember() {
       return request.auth != null
         && request.auth.token.firebase.sign_in_provider == 'password'
-        && request.auth.token.email in ['kavya@chat.invalid', 'rohan@chat.invalid'];
+        && request.auth.token.email in ['saurabh@chat.invalid', 'anil@chat.invalid'];
     }
 
     match /messages/{messageId} {

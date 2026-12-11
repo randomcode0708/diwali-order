@@ -29,7 +29,7 @@ Firebase Hosting serves for you, so there are no keys to paste in.
 - Room: one shared room (`roomId` "main").
 - Retention: 24 hours (`RETENTION_MS` in `app.js`; the rules allow at most 25 hours).
 - Message length: 1000 characters.
-- People: Kavya (`kavya@chat.invalid`) and Rohan (`rohan@chat.invalid`).
+- People: Saurabh (`saurabh@chat.invalid`) and Anil (`anil@chat.invalid`).
 - Delete: any member may delete any message, so **Delete chat now** clears
   the whole room.
 
