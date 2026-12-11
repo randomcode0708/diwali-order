@@ -30,21 +30,12 @@
     <p class="note">Your browser will not show an install pop-up by itself. Use the menu as above.</p>
   </section>
 
-  <!-- Enter a room code -->
-  <section id="join" hidden>
-    <h1>Join a room</h1>
-    <form id="join-form" autocomplete="off">
-      <input id="room" type="text" placeholder="Room code" minlength="4" maxlength="64"
-             required autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
-      <button type="submit">Join</button>
-    </form>
-    <p id="join-error" class="error"></p>
-  </section>
+  <p id="status" hidden></p>
 
   <!-- Chat -->
   <section id="chat" hidden>
     <header>
-      <button id="leave" type="button">Leave</button>
+      <span id="me"></span>
       <button id="delete" type="button" class="danger">Delete chat now</button>
     </header>
     <ul id="messages"></ul>

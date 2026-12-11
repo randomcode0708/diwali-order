@@ -1,8 +1,10 @@
 # Private Chat
 
 A small, real-time chat on Firebase (Hosting, Firestore, anonymous Auth).
-People join a room by typing a shared room code. Messages are deleted
-automatically after 24 hours, and anyone in a room can delete all of its
+Everyone shares one room and goes straight in, with no login or code to type.
+Each person is shown by a random 6-character code (the start of their
+anonymous Firebase ID), which changes every time the app is reopened.
+Messages are deleted automatically after 24 hours, and anyone can delete all
 messages at once with **Delete chat now**.
 
 ## Files
@@ -13,7 +15,7 @@ firebase.json            Hosting (Cache-Control: no-store on every route) + Fire
 .firebaserc              Firebase project ID (diwali-order; change it if yours differs)
 firestore.rules          Security rules
 firestore.indexes.json   Index for the room query (roomId + expireAt)
-public/index.html        Install screen, join screen, chat screen
+public/index.html        Install screen, chat screen
 public/app.js            All app logic
 public/styles.css
 public/manifest.json
@@ -25,12 +27,12 @@ Firebase Hosting serves for you, so there are no keys to paste in.
 
 ## Settings chosen
 
-- Rooms: many rooms, joined by a code (4 to 64 characters).
+- Room: one shared room (`roomId` "main").
 - Retention: 24 hours (`RETENTION_MS` in `app.js`; the rules allow at most 25 hours).
 - Message length: 1000 characters.
 - Delete: anyone signed in may delete any message. Anonymous users get a new
-  ID every time they join, so "author only" would stop people deleting their
-  own older messages.
+  ID every time they open the app, so "author only" would stop people
+  deleting their own older messages.
 
 ## Remove the old order site first
 
@@ -100,9 +102,9 @@ browser may already have saved the full link in its history. A reload
   cache. App code uses no localStorage, sessionStorage, IndexedDB or cookies,
   and there is no service worker.
 - Send `Cache-Control: no-store` on every route.
-- Keep one URL (`/`). The room code never goes in the address bar.
+- Keep one URL (`/`).
 - Clear the messages from the screen and sign out whenever the app is hidden
-  or closed. You type the room code again to come back.
+  or closed. When it is shown again it signs in with a new random code.
 - Delete messages from the server after 24 hours (TTL), and hide them as soon
   as they expire.
 
@@ -115,10 +117,10 @@ browser may already have saved the full link in its history. A reload
   this app's code.
 - Act as a hard lock. The "installed app only" check is a soft gate that a
   technical user can get around (for example with browser dev tools).
-- Keep rooms secret from other users of the app. Room codes work like shared
-  passwords, but the rules cannot force a query to name a room, so anyone
-  with the app and some technical skill can read every room. Use long,
-  hard-to-guess codes and don't treat this as end-to-end encrypted.
+- Keep strangers out. There is no login: anyone who opens the site (with
+  `?browser=1`, or after installing it) can read and post in the room.
+- Tell people apart reliably. Codes are random per visit, not names, and
+  anyone can see every code.
 - Stop screenshots, screen recording, keyboard learning or predictive text,
   notification previews, or network/DNS logs on the device, network or
   ISP. Google (Firebase) can see message contents on its servers.

@@ -7,10 +7,9 @@ body {
 }
 [hidden] { display: none !important; }
 
-#install, #join { max-width: 32rem; margin: 0 auto; padding: 1.5rem; }
+#install, #status { max-width: 32rem; margin: 0 auto; padding: 1.5rem; }
 #install h2 { margin-top: 1.5rem; font-size: 1.1rem; }
 .note { color: #9ca3af; }
-.error { color: #f87171; }
 
 input, button { font: inherit; border-radius: 8px; border: 1px solid #374151; padding: 0.6rem 0.8rem; }
 input { background: #1f2937; color: inherit; flex: 1; min-width: 0; }
@@ -25,7 +24,7 @@ form { display: flex; gap: 0.5rem; }
   padding: 0.5rem; padding-top: max(0.5rem, env(safe-area-inset-top));
   border-bottom: 1px solid #374151;
 }
-#chat header #leave { background: #374151; border-color: #374151; }
+#chat header #me { align-self: center; color: #9ca3af; font-family: ui-monospace, monospace; }
 
 #messages {
   flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: 0.75rem;
@@ -37,6 +36,7 @@ form { display: flex; gap: 0.5rem; }
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 #messages li.mine { background: #2563eb; align-self: flex-end; }
+#messages .who { display: block; font: 0.75rem ui-monospace, monospace; opacity: 0.7; }
 
 #send-form {
   padding: 0.5rem; padding-bottom: max(0.5rem, env(safe-area-inset-bottom));

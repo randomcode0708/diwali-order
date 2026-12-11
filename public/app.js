@@ -44,37 +44,22 @@ async function start() {
   const db = initializeFirestore(app, { localCache: memoryLocalCache() }, "chat");
   const messagesCol = collection(db, "messages");
 
-  let roomId = null;
+  const ROOM_ID = "main"; // one shared room for everyone
   let unsubscribe = null;
   let latest = []; // last snapshot, kept in memory only
+  let queue = Promise.resolve(); // runs join/leave one after another
 
-  showJoin();
-
-  $("join-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    $("join-error").textContent = "";
-    const code = $("room").value.trim();
-    $("room").value = "";
-    if (code.length < 4) return;
-    try {
-      await signInAnonymously(auth);
-      roomId = code;
-      listen();
-      $("join").hidden = true;
-      $("chat").hidden = false;
-      $("text").focus();
-    } catch (err) {
-      $("join-error").textContent = "Could not connect. Try again.";
-    }
-  });
+  // A user's code is the start of their anonymous ID: random, and new
+  // every time the app is opened.
+  const codeOf = (uid) => uid.slice(0, 6).toUpperCase();
 
   $("send-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = $("text").value.trim();
-    if (!text || !roomId || !auth.currentUser) return;
+    if (!text || !unsubscribe || !auth.currentUser) return;
     $("text").value = "";
     await addDoc(messagesCol, {
-      roomId,
+      roomId: ROOM_ID,
       uid: auth.currentUser.uid,
       text: text.slice(0, 1000),
       createdAt: serverTimestamp(),
@@ -83,9 +68,9 @@ async function start() {
   });
 
   $("delete").addEventListener("click", async () => {
-    if (!roomId || !confirm("Delete every message in this room for everyone?")) return;
+    if (!unsubscribe || !confirm("Delete every message for everyone?")) return;
     // No expireAt filter here: expired but not yet removed messages go too.
-    const snap = await getDocs(query(messagesCol, where("roomId", "==", roomId)));
+    const snap = await getDocs(query(messagesCol, where("roomId", "==", ROOM_ID)));
     for (let i = 0; i < snap.docs.length; i += 500) {
       const batch = writeBatch(db);
       snap.docs.slice(i, i + 500).forEach((d) => batch.delete(d.ref));
@@ -93,29 +78,45 @@ async function start() {
     }
   });
 
-  $("leave").addEventListener("click", leave);
-
-  // Leave no trace when the app is hidden or closed.
+  // Leave no trace when the app is hidden or closed; rejoin when shown again.
   addEventListener("pagehide", leave);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") leave();
+    else join();
   });
 
-  // Hide messages that expire while the room is open.
+  // Hide messages that expire while the app is open.
   setInterval(render, 30 * 1000);
 
-  function listen() {
-    // TTL deletion can lag by ~24h, so filter expired messages in the query.
-    const q = query(
-      messagesCol,
-      where("roomId", "==", roomId),
-      where("expireAt", ">", Timestamp.now()),
-      orderBy("expireAt"),
-    );
-    unsubscribe = onSnapshot(q, (snap) => {
-      latest = snap.docs.map((d) => d.data());
-      render();
-    }, () => leave());
+  join();
+
+  function join() {
+    queue = queue.then(async () => {
+      if (unsubscribe || document.visibilityState === "hidden") return;
+      $("status").textContent = "Connecting…";
+      $("status").hidden = false;
+      $("chat").hidden = true;
+      try {
+        await signInAnonymously(auth);
+      } catch {
+        $("status").textContent = "Could not connect. Close and reopen the app.";
+        return;
+      }
+      $("me").textContent = "You: " + codeOf(auth.currentUser.uid);
+      // TTL deletion can lag by ~24h, so filter expired messages in the query.
+      const q = query(
+        messagesCol,
+        where("roomId", "==", ROOM_ID),
+        where("expireAt", ">", Timestamp.now()),
+        orderBy("expireAt"),
+      );
+      unsubscribe = onSnapshot(q, (snap) => {
+        latest = snap.docs.map((d) => d.data());
+        render();
+      }, () => leave());
+      $("status").hidden = true;
+      $("chat").hidden = false;
+    });
   }
 
   function render() {
@@ -126,7 +127,12 @@ async function start() {
     for (const m of latest) {
       if (!m.expireAt || m.expireAt.toMillis() <= now) continue;
       const li = document.createElement("li");
-      li.textContent = m.text; // textContent: never parse message text as HTML
+      const who = document.createElement("span");
+      who.className = "who";
+      who.textContent = codeOf(m.uid);
+      const body = document.createElement("span");
+      body.textContent = m.text; // textContent: never parse message text as HTML
+      li.append(who, body);
       if (m.uid === me) li.className = "mine";
       list.append(li);
     }
@@ -134,19 +140,16 @@ async function start() {
   }
 
   function leave() {
-    if (unsubscribe) unsubscribe();
-    unsubscribe = null;
-    roomId = null;
+    // Clear the screen right away, then sign out.
     latest = [];
     $("messages").replaceChildren();
     $("text").value = "";
-    $("room").value = "";
-    if (auth.currentUser) signOut(auth).catch(() => {});
-    showJoin();
-  }
-
-  function showJoin() {
+    $("me").textContent = "";
     $("chat").hidden = true;
-    $("join").hidden = false;
+    queue = queue.then(async () => {
+      if (unsubscribe) unsubscribe();
+      unsubscribe = null;
+      if (auth.currentUser) await signOut(auth).catch(() => {});
+    });
   }
 }
