@@ -49,6 +49,8 @@ form { display: flex; gap: 0.5rem; }
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
 #messages li.mine { background: #2563eb; align-self: flex-end; }
+#messages a { color: #93c5fd; text-decoration: underline; }
+#messages li.mine a { color: #fff; }
 #messages .who { display: block; font: 0.75rem ui-monospace, monospace; opacity: 0.7; }
 
 #send-form {

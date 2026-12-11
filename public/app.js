@@ -213,12 +213,34 @@ async function start() {
       who.className = "who";
       who.textContent = m.email ? nameOf(m.email) : (m.code || "?"); // old messages have a code
       const body = document.createElement("span");
-      body.textContent = m.text; // textContent: never parse message text as HTML
+      body.append(...linkify(m.text));
       li.append(who, body);
       if (m.email === me) li.className = "mine";
       list.append(li);
     }
     list.scrollTop = list.scrollHeight;
+  }
+
+  // Turn web addresses into links. Text is only ever added as text nodes,
+  // never parsed as HTML, and only http(s) links are made.
+  function linkify(text) {
+    const out = [];
+    const re = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi;
+    let last = 0;
+    for (const match of text.matchAll(re)) {
+      let url = match[0].replace(/[.,;:!?)\]}'"]+$/, ""); // drop trailing punctuation
+      const start = match.index;
+      if (start > last) out.push(document.createTextNode(text.slice(last, start)));
+      const a = document.createElement("a");
+      a.href = /^www\./i.test(url) ? "https://" + url : url;
+      a.textContent = url;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      out.push(a);
+      last = start + url.length;
+    }
+    if (last < text.length) out.push(document.createTextNode(text.slice(last)));
+    return out;
   }
 
   function renderPeople() {
