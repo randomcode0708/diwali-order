@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#1f2937">
+  <meta name="theme-color" content="#464775">
   <title>Authenticator</title>
   <meta name="apple-mobile-web-app-title" content="Authenticator">
   <meta name="application-name" content="Authenticator">
@@ -13,10 +13,16 @@
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
+  <!-- Top bar: app name, and you (with status) once signed in -->
+  <header id="appbar">
+    <span class="title">Authenticator</span>
+    <span id="me"></span>
+  </header>
+
   <!-- Shown when the page is opened in a normal browser tab -->
-  <section id="install" hidden>
+  <section id="install" class="card" hidden>
     <h1>Install this app to use it</h1>
-    <p>This chat only runs from your home screen.</p>
+    <p>This app only runs from your home screen.</p>
     <h2>Android (Chrome)</h2>
     <ol>
       <li>Tap the browser menu <b>⋮</b> (top right).</li>
@@ -33,7 +39,7 @@
   </section>
 
   <!-- Login: enter your 6-digit code -->
-  <section id="login" hidden>
+  <section id="login" class="card" hidden>
     <h1>Enter your code</h1>
     <form id="code-form" autocomplete="off">
       <div id="digits">
@@ -44,25 +50,27 @@
         <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 5">
         <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="off" aria-label="Digit 6">
       </div>
-      <button type="submit">Enter</button>
+      <button type="submit" class="primary">Sign in</button>
     </form>
     <p id="login-error" class="error"></p>
   </section>
 
   <!-- Chat -->
   <section id="chat" hidden>
-    <header>
-      <div class="top">
-        <span id="me"></span>
-        <button id="delete" type="button" class="danger">Delete chat now</button>
-      </div>
+    <div id="chathead">
       <ul id="people"></ul>
-    </header>
+      <button id="delete" type="button" class="danger" title="Delete every message for everyone">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 2h4a1 1 0 0 1 1 1v1h4v1.5h-1.1l-.8 11.1A1.5 1.5 0 0 1 13.6 18H6.4a1.5 1.5 0 0 1-1.5-1.4L4.1 5.5H3V4h4V3a1 1 0 0 1 1-1Zm.5 2h3V3.5h-3V4ZM5.6 5.5l.8 11h7.2l.8-11H5.6Z"/></svg>
+        <span>Delete chat</span>
+      </button>
+    </div>
     <ul id="messages"></ul>
     <form id="send-form" autocomplete="off">
-      <input id="text" type="text" placeholder="Message" maxlength="1000" required
+      <input id="text" type="text" placeholder="Type a message" maxlength="1000" required
              autocomplete="off" autocorrect="off" spellcheck="false">
-      <button type="submit">Send</button>
+      <button type="submit" id="send" title="Send" aria-label="Send">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2.7 2.2a.6.6 0 0 1 .7-.1l14.2 7.3a.7.7 0 0 1 0 1.2L3.4 17.9a.6.6 0 0 1-.9-.7L4.6 10 2.5 2.8a.6.6 0 0 1 .2-.6ZM5.8 10.6l-1.6 5.3 11.2-5.9L4.2 4.1l1.6 5.4H11v1.1H5.8Z"/></svg>
+      </button>
     </form>
   </section>
 

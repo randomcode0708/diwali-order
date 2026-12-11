@@ -206,19 +206,56 @@ async function start() {
     if (!auth.currentUser) return;
     const now = Date.now();
     const me = auth.currentUser.email;
+    let prev = null;
     for (const m of messages) {
       if (!m.expireAt || m.expireAt.toMillis() <= now) continue;
+      const sender = m.email || m.code || "?"; // old messages have a code
+      const name = m.email ? nameOf(m.email) : (m.code || "?");
+      const mine = m.email === me;
+      const time = m.createdAt ? m.createdAt.toDate() : new Date();
+      // Like most chat apps, group messages from the same person sent close together.
+      const first = !prev || prev.sender !== sender || time - prev.time > 5 * 60 * 1000;
+      prev = { sender, time };
+
       const li = document.createElement("li");
-      const who = document.createElement("span");
-      who.className = "who";
-      who.textContent = m.email ? nameOf(m.email) : (m.code || "?"); // old messages have a code
-      const body = document.createElement("span");
-      body.append(...linkify(m.text));
-      li.append(who, body);
-      if (m.email === me) li.className = "mine";
+      li.className = (mine ? "mine" : "other") + (first ? " first" : "");
+      if (first && !mine) li.append(avatar(name, null));
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+      if (first) {
+        const meta = document.createElement("span");
+        meta.className = "meta";
+        if (!mine) {
+          const b = document.createElement("b");
+          b.textContent = name;
+          meta.append(b);
+        }
+        meta.append(time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+        bubble.append(meta);
+      }
+      bubble.append(...linkify(m.text));
+      li.append(bubble);
       list.append(li);
     }
     list.scrollTop = list.scrollHeight;
+  }
+
+  // Round avatar with initials; colour picked from the name. online: true,
+  // false, or null for no presence badge.
+  function avatar(name, online) {
+    const colours = ["#5b5fc7", "#c4314b", "#13a10e", "#ca5010", "#0078d4", "#8764b8", "#038387"];
+    let h = 0;
+    for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    const a = document.createElement("span");
+    a.className = "avatar";
+    a.style.background = colours[h % colours.length];
+    a.textContent = name.slice(0, 2).toUpperCase();
+    if (online !== null) {
+      const b = document.createElement("span");
+      b.className = "badge " + (online ? "available" : "offline");
+      a.append(b);
+    }
+    return a;
   }
 
   // Turn web addresses into links. Text is only ever added as text nodes,
@@ -247,8 +284,10 @@ async function start() {
     if (!auth.currentUser) return;
     const me = auth.currentUser.email;
     const meOnline = connected && navigator.onLine;
-    $("me").replaceChildren(dot(meOnline),
-      "You: " + nameOf(me) + (meOnline ? " · online" : " · offline"));
+    $("me").replaceChildren(
+      label(nameOf(me), meOnline ? "Available" : "Offline"),
+      avatar(nameOf(me), meOnline),
+    );
 
     const now = Date.now();
     const list = $("people");
@@ -259,16 +298,23 @@ async function start() {
       const seen = p && p.lastSeen ? p.lastSeen.toMillis() : 0;
       const online = !!(p && p.online && now - seen < ONLINE_MS);
       const li = document.createElement("li");
-      li.append(dot(online), u.name + (online ? " · online"
-        : " · offline" + (seen ? ", seen " + ago(now - seen) : "")));
+      li.append(avatar(u.name, online), label(u.name, online ? "Available"
+        : "Offline" + (seen ? " · last seen " + ago(now - seen) : "")));
       list.append(li);
     }
   }
 
-  function dot(online) {
-    const d = document.createElement("span");
-    d.className = online ? "dot on" : "dot";
-    return d;
+  function label(name, status) {
+    const w = document.createElement("span");
+    w.className = "who";
+    const n = document.createElement("span");
+    n.className = "name";
+    n.textContent = name;
+    const st = document.createElement("span");
+    st.className = "status";
+    st.textContent = status;
+    w.append(n, st);
+    return w;
   }
 
   function ago(ms) {
