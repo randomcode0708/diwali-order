@@ -69,6 +69,8 @@ async function start() {
   // Read receipts. Each person has receipts/{email} holding the createdAt of
   // the newest message their app has received (deliveredUpTo) and the newest
   // one they have seen on screen (readUpTo). Only ever moves forward.
+  let selecting = false; // selection mode for deleting chosen messages
+  const selected = new Set(); // IDs of selected messages
   let replyTo = null; // message being replied to: { id, email, text }
   let receipts = {}; // email -> { delivered, read } in ms
   let receiptsLoaded = false;
@@ -161,7 +163,75 @@ async function start() {
   });
 
   // Replies: tap a message to quote it; tap a quote to jump to the original.
+  // Selection: press and hold a message (or tap Select), then tap messages
+  // to choose them, then Delete.
+  let holdTimer = null;
+  let held = false; // a hold just started selection: ignore the click after it
+  $("messages").addEventListener("pointerdown", (e) => {
+    const li = e.target.closest("li[data-id]");
+    held = false;
+    if (!li || e.button > 0) return;
+    holdTimer = setTimeout(() => {
+      held = true;
+      if (!selecting) setSelecting(true);
+      toggleSelected(li.dataset.id, true);
+      if (navigator.vibrate) navigator.vibrate(20);
+    }, 500);
+  });
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) {
+    $("messages").addEventListener(ev, () => clearTimeout(holdTimer));
+  }
+  $("messages").addEventListener("scroll", () => clearTimeout(holdTimer), { passive: true });
+  $("messages").addEventListener("contextmenu", (e) => {
+    if (e.target.closest("li[data-id]")) e.preventDefault(); // no long-press menu
+  });
+  $("select").addEventListener("click", () => setSelecting(true));
+  $("select-cancel").addEventListener("click", () => setSelecting(false));
+  $("select-delete").addEventListener("click", async () => {
+    const ids = [...selected];
+    if (!ids.length) return;
+    const n = ids.length === 1 ? "this message" : "these " + ids.length + " messages";
+    if (!confirm("Delete " + n + " for everyone?")) return;
+    setSelecting(false);
+    for (let i = 0; i < ids.length; i += 500) {
+      const batch = writeBatch(db);
+      ids.slice(i, i + 500).forEach((id) => batch.delete(doc(messagesCol, id)));
+      await batch.commit();
+    }
+  });
+
+  function setSelecting(on) {
+    selecting = on;
+    selected.clear();
+    if (on) setReply(null);
+    $("chat").classList.toggle("selecting", on);
+    $("select-bar").hidden = !on;
+    $("people").hidden = $("select").hidden = $("delete").hidden = on;
+    updateSelection();
+  }
+
+  function toggleSelected(id, force) {
+    const on = force === undefined ? !selected.has(id) : force;
+    if (on) selected.add(id); else selected.delete(id);
+    updateSelection();
+  }
+
+  function updateSelection() {
+    for (const li of $("messages").querySelectorAll("li[data-id]")) {
+      li.classList.toggle("selected", selected.has(li.dataset.id));
+    }
+    $("select-count").textContent = selected.size + " selected";
+    $("select-delete").disabled = selected.size === 0;
+  }
+
   $("messages").addEventListener("click", (e) => {
+    if (held) { held = false; e.preventDefault(); return; }
+    if (selecting) {
+      e.preventDefault(); // in selection mode, even links just select
+      const li = e.target.closest("li[data-id]");
+      if (li) toggleSelected(li.dataset.id);
+      return;
+    }
     if (e.target.closest("a")) return; // links open as normal
     const quote = e.target.closest(".quote");
     if (quote) { jumpTo(quote.dataset.id); return; }
@@ -182,7 +252,9 @@ async function start() {
   // Sender name and shortened text of a quoted message.
   function quoteParts(r) {
     const n = document.createElement("b");
-    n.textContent = r.email && r.email.includes("@") ? nameOf(r.email) : (r.email || "?");
+    const me = auth.currentUser && auth.currentUser.email;
+    n.textContent = r.email === me ? "You"
+      : r.email && r.email.includes("@") ? nameOf(r.email) : (r.email || "?");
     const t = document.createElement("span");
     t.textContent = r.text.length > 80 ? r.text.slice(0, 80) + "…" : r.text;
     return [n, t];
@@ -301,11 +373,9 @@ async function start() {
       if (first) {
         const meta = document.createElement("span");
         meta.className = "meta";
-        if (!mine) {
-          const b = document.createElement("b");
-          b.textContent = name;
-          meta.append(b);
-        }
+        const b = document.createElement("b");
+        b.textContent = mine ? "You" : name; // your own name is never shown
+        meta.append(b);
         meta.append(time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
         bubble.append(meta);
       }
@@ -323,6 +393,9 @@ async function start() {
       list.append(li);
     }
     list.scrollTop = atBottom ? list.scrollHeight : keep;
+    // Forget selected messages that are gone (deleted or expired).
+    for (const id of [...selected]) if (!messages.some((m) => m.id === id)) selected.delete(id);
+    updateSelection();
     markRead();
   }
 
@@ -398,7 +471,7 @@ async function start() {
     const a = document.createElement("span");
     a.className = "avatar";
     a.style.background = colours[h % colours.length];
-    a.textContent = name.slice(0, 2).toUpperCase();
+    a.textContent = name === "You" ? "You" : name.slice(0, 2).toUpperCase();
     if (online !== null) {
       const b = document.createElement("span");
       b.className = "badge " + (online ? "available" : "offline");
@@ -434,8 +507,8 @@ async function start() {
     const me = auth.currentUser.email;
     const meOnline = connected && navigator.onLine;
     $("me").replaceChildren(
-      label(nameOf(me), meOnline ? "Available" : "Offline"),
-      avatar(nameOf(me), meOnline),
+      label("You", meOnline ? "Available" : "Offline"),
+      avatar("You", meOnline),
     );
 
     const now = Date.now();
@@ -487,6 +560,7 @@ async function start() {
     $("me").replaceChildren();
     $("text").value = "";
     setReply(null);
+    setSelecting(false);
     clearCode();
     $("chat").hidden = true;
     $("login-error").textContent = "";

@@ -91,7 +91,7 @@ button.primary:hover { background: var(--brand-dark); }
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
   background: var(--surface); border-bottom: 1px solid var(--border); padding: 0.5rem 0.75rem;
 }
-#people { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
+#people { flex: 1; list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; }
 #people li { display: flex; align-items: center; gap: 0.6rem; }
 #people .name { font-weight: 600; display: block; }
 #people .status { color: var(--muted); font-size: 12px; display: block; }
@@ -121,6 +121,23 @@ button.danger:hover { background: #fdf3f4; border-color: #f3d6db; }
 #messages .meta b { color: var(--text); font-weight: 600; margin-right: 0.5rem; }
 #messages a { color: var(--brand); text-decoration: underline; }
 #messages .bubble { cursor: pointer; }
+/* Long-press selects, so no text-selection callout on messages. */
+#messages li { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#chat.selecting #messages li { position: relative; }
+#chat.selecting #messages li.selected .bubble { outline: 2px solid var(--brand); outline-offset: 1px; }
+#chat.selecting #messages li.selected .bubble::before {
+  content: "✓"; position: absolute; top: -6px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--brand); color: #fff; font-size: 12px; line-height: 20px; text-align: center;
+}
+#chat.selecting #messages li.other.selected .bubble::before { right: -8px; }
+#chat.selecting #messages li.mine.selected .bubble::before { left: -8px; }
+#chat.selecting #messages li .bubble { position: relative; }
+#select-bar { display: flex; align-items: center; gap: 0.75rem; flex: 1; }
+#select-count { flex: 1; font-weight: 600; }
+button.plain { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 0.35rem 0.75rem; }
+button.plain:hover { background: var(--bg); }
+#select-cancel { border: 0; font-size: 16px; padding: 0.3rem 0.5rem; }
+button.danger:disabled { opacity: 0.4; cursor: default; }
 #messages li.flash .bubble { animation: flash 1.5s ease-out; }
 @keyframes flash { from { background: #c5cbfa; } }
 .quote, #reply-bar .quote-body {

@@ -134,6 +134,13 @@ and the start of the text (✕ cancels). The reply stores a small quote of the
 original (`replyTo`: its ID, sender and first 100 characters) and shows it
 above your text. Tap the quote to jump to the original message.
 
+## Deleting selected messages
+
+Press and hold a message (or tap **Select**) to start selecting, tap more
+messages to add or remove them, then tap **Delete**. The chosen messages are
+deleted for everyone; ✕ cancels. Like **Delete chat**, any member can delete
+any message.
+
 ## Sent, delivered and read
 
 Your own messages show a clock while sending, one tick once saved on the
