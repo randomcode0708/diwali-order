@@ -69,6 +69,7 @@ async function start() {
   // Read receipts. Each person has receipts/{email} holding the createdAt of
   // the newest message their app has received (deliveredUpTo) and the newest
   // one they have seen on screen (readUpTo). Only ever moves forward.
+  let replyTo = null; // message being replied to: { id, email, text }
   let receipts = {}; // email -> { delivered, read } in ms
   let receiptsLoaded = false;
   let myDelivered = 0;
@@ -146,15 +147,54 @@ async function start() {
     const text = $("text").value.trim();
     if (!text || !unsubMessages || !auth.currentUser) return;
     $("text").value = "";
-    await addDoc(messagesCol, {
+    const msg = {
       roomId: ROOM_ID,
       uid: auth.currentUser.uid,
       email: auth.currentUser.email,
       text: text.slice(0, 1000),
       createdAt: serverTimestamp(),
       expireAt: Timestamp.fromMillis(Date.now() + RETENTION_MS),
-    });
+    };
+    if (replyTo) msg.replyTo = replyTo;
+    setReply(null);
+    await addDoc(messagesCol, msg);
   });
+
+  // Replies: tap a message to quote it; tap a quote to jump to the original.
+  $("messages").addEventListener("click", (e) => {
+    if (e.target.closest("a")) return; // links open as normal
+    const quote = e.target.closest(".quote");
+    if (quote) { jumpTo(quote.dataset.id); return; }
+    const li = e.target.closest("li[data-id]");
+    if (!li) return;
+    const m = messages.find((x) => x.id === li.dataset.id);
+    if (m) setReply({ id: m.id, email: m.email || m.code || "", text: m.text.slice(0, 100) });
+  });
+  $("reply-cancel").addEventListener("click", () => setReply(null));
+
+  function setReply(r) {
+    replyTo = r;
+    $("reply-bar").hidden = !r;
+    $("reply-bar").querySelector(".quote-body").replaceChildren(...(r ? quoteParts(r) : []));
+    if (r) $("text").focus();
+  }
+
+  // Sender name and shortened text of a quoted message.
+  function quoteParts(r) {
+    const n = document.createElement("b");
+    n.textContent = r.email && r.email.includes("@") ? nameOf(r.email) : (r.email || "?");
+    const t = document.createElement("span");
+    t.textContent = r.text.length > 80 ? r.text.slice(0, 80) + "…" : r.text;
+    return [n, t];
+  }
+
+  function jumpTo(id) {
+    const li = [...$("messages").querySelectorAll("li[data-id]")].find((x) => x.dataset.id === id);
+    if (!li) { alert("The original message is no longer here."); return; }
+    li.scrollIntoView({ behavior: "smooth", block: "center" });
+    li.classList.add("flash");
+    setTimeout(() => li.classList.remove("flash"), 1500);
+  }
 
   $("delete").addEventListener("click", async () => {
     if (!unsubMessages || !confirm("Delete every message for everyone?")) return;
@@ -200,7 +240,7 @@ async function start() {
     );
     unsubMessages = onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
       connected = !snap.metadata.fromCache;
-      messages = snap.docs.map((d) => ({ ...d.data(), pending: d.metadata.hasPendingWrites }));
+      messages = snap.docs.map((d) => ({ ...d.data(), id: d.id, pending: d.metadata.hasPendingWrites }));
       renderMessages();
       renderPeople();
       // Everything from the server in this snapshot has reached this device.
@@ -253,6 +293,7 @@ async function start() {
 
       const li = document.createElement("li");
       li.className = (mine ? "mine" : "other") + (first ? " first" : "");
+      li.dataset.id = m.id;
       if (!mine && m.createdAt) li.dataset.ts = m.createdAt.toMillis();
       if (first && !mine) li.append(avatar(name, null));
       const bubble = document.createElement("div");
@@ -267,6 +308,14 @@ async function start() {
         }
         meta.append(time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
         bubble.append(meta);
+      }
+      if (m.replyTo) {
+        const q = document.createElement("div");
+        q.className = "quote";
+        q.dataset.id = m.replyTo.id;
+        q.title = "Go to the original message";
+        q.append(...quoteParts(m.replyTo));
+        bubble.append(q);
       }
       bubble.append(...linkify(m.text));
       if (mine) bubble.append(tick(m));
@@ -437,6 +486,7 @@ async function start() {
     $("people").replaceChildren();
     $("me").replaceChildren();
     $("text").value = "";
+    setReply(null);
     clearCode();
     $("chat").hidden = true;
     $("login-error").textContent = "";

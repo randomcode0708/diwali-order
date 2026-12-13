@@ -15,7 +15,7 @@ service cloud.firestore {
       // Create: own uid and email, 1-1000 characters, expireAt a future
       // timestamp no more than 25 hours ahead (retention is 24 hours).
       allow create: if isMember()
-        && request.resource.data.keys().hasOnly(['roomId', 'uid', 'email', 'text', 'createdAt', 'expireAt'])
+        && request.resource.data.keys().hasOnly(['roomId', 'uid', 'email', 'text', 'createdAt', 'expireAt', 'replyTo'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.roomId == 'main'
@@ -23,6 +23,16 @@ service cloud.firestore {
         && request.resource.data.text.size() > 0
         && request.resource.data.text.size() <= 1000
         && request.resource.data.createdAt == request.time
+        // Optional quote of the message being replied to.
+        && (!('replyTo' in request.resource.data) || (
+          request.resource.data.replyTo is map
+          && request.resource.data.replyTo.keys().hasOnly(['id', 'email', 'text'])
+          && request.resource.data.replyTo.id is string
+          && request.resource.data.replyTo.id.size() <= 40
+          && request.resource.data.replyTo.email is string
+          && request.resource.data.replyTo.email.size() <= 100
+          && request.resource.data.replyTo.text is string
+          && request.resource.data.replyTo.text.size() <= 100))
         && request.resource.data.expireAt is timestamp
         && request.resource.data.expireAt > request.time
         && request.resource.data.expireAt <= request.time + duration.value(25, 'h');

@@ -127,6 +127,13 @@ offline; if a phone kills the app first, it shows as offline about a minute
 later. Each open app costs about two
 Firestore writes a minute.
 
+## Replies
+
+Tap a message to reply to it: a bar above the message box shows who wrote it
+and the start of the text (✕ cancels). The reply stores a small quote of the
+original (`replyTo`: its ID, sender and first 100 characters) and shows it
+above your text. Tap the quote to jump to the original message.
+
 ## Sent, delivered and read
 
 Your own messages show a clock while sending, one tick once saved on the
