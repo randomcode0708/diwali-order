@@ -182,7 +182,9 @@ async function start() {
   // Sender name and shortened text of a quoted message.
   function quoteParts(r) {
     const n = document.createElement("b");
-    n.textContent = r.email && r.email.includes("@") ? nameOf(r.email) : (r.email || "?");
+    const me = auth.currentUser && auth.currentUser.email;
+    n.textContent = r.email === me ? "You"
+      : r.email && r.email.includes("@") ? nameOf(r.email) : (r.email || "?");
     const t = document.createElement("span");
     t.textContent = r.text.length > 80 ? r.text.slice(0, 80) + "…" : r.text;
     return [n, t];
@@ -301,11 +303,9 @@ async function start() {
       if (first) {
         const meta = document.createElement("span");
         meta.className = "meta";
-        if (!mine) {
-          const b = document.createElement("b");
-          b.textContent = name;
-          meta.append(b);
-        }
+        const b = document.createElement("b");
+        b.textContent = mine ? "You" : name; // your own name is never shown
+        meta.append(b);
         meta.append(time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
         bubble.append(meta);
       }
@@ -398,7 +398,7 @@ async function start() {
     const a = document.createElement("span");
     a.className = "avatar";
     a.style.background = colours[h % colours.length];
-    a.textContent = name.slice(0, 2).toUpperCase();
+    a.textContent = name === "You" ? "You" : name.slice(0, 2).toUpperCase();
     if (online !== null) {
       const b = document.createElement("span");
       b.className = "badge " + (online ? "available" : "offline");
@@ -434,8 +434,8 @@ async function start() {
     const me = auth.currentUser.email;
     const meOnline = connected && navigator.onLine;
     $("me").replaceChildren(
-      label(nameOf(me), meOnline ? "Available" : "Offline"),
-      avatar(nameOf(me), meOnline),
+      label("You", meOnline ? "Available" : "Offline"),
+      avatar("You", meOnline),
     );
 
     const now = Date.now();
