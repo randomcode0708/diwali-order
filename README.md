@@ -1,5 +1,186 @@
-# Diwali Cracker Order
+# Webx Connect (private chat)
 
-Shared order sheet for the Goat Crackers (djcrackers.com) price list: photos, YouTube search links, final prices, and quantity pickers for Mansoor, Nagendra and Santosh. Picks save to a Firebase Realtime Database (address in `config.js`) and sync live across browsers. The PDF button downloads the order grouped by category with each person's quantities and totals.
+A small, real-time chat on Firebase (Hosting, Firestore, email/password Auth).
+Everyone shares one room. Only listed people can get in: you type your 6-digit
+code and the app works out who you are from it. The top bar shows who you are
+and whether each other person is online. Messages are deleted automatically after 24 hours, and
+anyone in the room can delete all messages at once with **Delete chat now**.
 
-Hosted with GitHub Pages from the `main` branch.
+## Files
+
+```
+firebase.json            Hosting site webx-connect (Cache-Control: no-store on every route) + Firestore config
+                         (Firestore database ID: chat)
+.firebaserc              Firebase project ID (diwali-order; change it if yours differs)
+firestore.rules          Security rules
+firestore.indexes.json   Index for the room query (roomId + expireAt)
+public/index.html        Install screen, login screen, chat screen
+public/app.js            All app logic
+public/styles.css
+public/manifest.json
+public/icons/            192px and 512px placeholder icons
+```
+
+The app reads its Firebase web config from `/__/firebase/init.json`, which
+Firebase Hosting serves for you, so there are no keys to paste in.
+
+## Settings chosen
+
+- Room: one shared room (`roomId` "main").
+- Retention: 24 hours (`RETENTION_MS` in `app.js`; the rules allow at most 25 hours).
+- Message length: 1000 characters.
+- People: Saurabh (`saurabh@chat.invalid`) and Anil (`anil@chat.invalid`).
+- Delete: any member may delete any message, so **Delete chat now** clears
+  the whole room.
+
+## People and codes
+
+Each person is a Firebase email/password account. The email is a made-up
+address ending in `.invalid`, a domain that can never receive mail, so no
+password-reset email can go anywhere. The password is the 6-digit code. The
+rules only let the emails listed in `firestore.rules` read or write, and
+anonymous sign-in is turned off.
+
+**Change someone's code:** Firebase console → Authentication → Users → delete
+the user → **Add user** with the same email and the new code. Access follows
+the email, so nothing else needs changing.
+
+Every person's code must be different: the app tries the code against
+each account in turn, so a wrong code counts as a failed try on each.
+
+**Add someone:** Authentication → Users → **Add user** (`name@chat.invalid`
+and a 6-digit code). Then add them to `USERS` in `public/app.js` and to the
+list in `isMember()` in `firestore.rules`, and run:
+```bash
+firebase deploy --only firestore,hosting
+```
+
+Firebase blocks a device for a while after repeated wrong codes, which slows
+guessing, but a 6-digit code is still a short password. Change a code if you
+think it has leaked.
+
+## Remove the old order site first
+
+The old Diwali order site used the Realtime Database with open read/write
+rules. Its files have been removed from this repo. To remove it from Firebase:
+
+1. Console → **Realtime Database** → Data → hover the root → **⋮ → Delete**
+   (or run `firebase database:remove / --instance diwali-order-default-rtdb`).
+2. Realtime Database → **Rules** → set `".read": false, ".write": false` and
+   publish, or delete the database from the ⋮ menu if you no longer need it.
+3. Project settings → General → **Your apps** → remove any old web app you
+   don't want. (Hosting needs one web app registered, so keep or add one.)
+4. The old site was served by GitHub Pages from `main`. Turn Pages off in the
+   repo's Settings → Pages, or it keeps serving whatever is on `main`.
+
+## Deploy
+
+1. Install the CLI and sign in:
+   ```bash
+   npm install -g firebase-tools
+   ```
+   ```bash
+   firebase login
+   ```
+2. In the Firebase console:
+   - **Authentication → Sign-in method → Email/Password → Enable**, and
+     leave Anonymous off. Add the users as described above.
+   - **Firestore Database → Create database** with the database ID `chat`
+     (the app and `firebase.json` use `chat`, not `(default)`).
+   - **Project settings → Your apps**: make sure there is a Web app.
+3. From this folder (only needed once; `firebase.json` and `.firebaserc` are
+   already here, so answer "No" to overwriting `firestore.rules`,
+   `firestore.indexes.json` and `public/index.html`):
+   ```bash
+   firebase init hosting firestore
+   ```
+   You can skip `firebase init` entirely if `.firebaserc` names your project.
+4. Deploy rules, index and site:
+   ```bash
+   firebase deploy --only firestore,hosting
+   ```
+   The index takes a few minutes to build. Until it is ready the room query fails.
+5. Turn on the TTL policy (needs the Google Cloud CLI, signed in with
+   `gcloud auth login`):
+   ```bash
+   gcloud firestore fields ttls update expireAt --collection-group=messages --enable-ttl --database=chat --project=diwali-order
+   ```
+   Optionally do the same for the presence records:
+   ```bash
+   gcloud firestore fields ttls update expireAt --collection-group=presence --enable-ttl --database=chat --project=diwali-order
+   ```
+   Check it with:
+   ```bash
+   gcloud firestore fields ttls list --database=chat --project=diwali-order
+   ```
+   TTL can take up to about 24 hours after expiry to delete a document, so
+   the app also filters `expireAt > now` in every query.
+6. Open `https://webx-connect.web.app` on a phone, install it from the browser
+   menu, then open it from the home screen.
+
+## Online status
+
+Each signed-in app writes a small `presence/{email}` record every 30 seconds
+(`online`, `lastSeen`, `expireAt`). Someone counts as online if their
+last update was under 75 seconds ago. When the app is hidden it marks itself
+offline; if a phone kills the app first, it shows as offline about a minute
+later. Each open app costs about two
+Firestore writes a minute.
+
+## Replies
+
+Tap a message to reply to it: a bar above the message box shows who wrote it
+and the start of the text (✕ cancels). The reply stores a small quote of the
+original (`replyTo`: its ID, sender and first 100 characters) and shows it
+above your text. Tap the quote to jump to the original message.
+
+## Sent, delivered and read
+
+Your own messages show a clock while sending, one tick once saved on the
+server, two grey ticks once the other person's app has received it, and two
+indigo ticks once it has been on their screen while the app was in focus.
+With more than two people, delivered/read means everyone else.
+
+Each person has one `receipts/{email}` record holding the `createdAt` of the
+newest message their app has received (`deliveredUpTo`) and seen
+(`readUpTo`). It only moves forward, so it costs a write only when new
+messages arrive or are seen. Because the app signs out whenever it is hidden,
+it only receives messages while open, so "delivered" and "read" usually
+happen together.
+
+## Using it in a browser tab
+
+Open `https://webx-connect.web.app/?browser=1` to skip the install screen.
+The app removes `?browser=1` from the address bar straight away, but the
+browser may already have saved the full link in its history. A reload
+(back to plain `/`) shows the install screen again.
+
+## What this app can and can't do
+
+**It does:**
+- Keep auth in memory only (`inMemoryPersistence`) and use Firestore's memory
+  cache. App code uses no localStorage, sessionStorage, IndexedDB or cookies,
+  and there is no service worker.
+- Send `Cache-Control: no-store` on every route.
+- Keep one URL (`/`).
+- Clear the messages from the screen and sign out whenever the app is hidden
+  or closed. You log in again with your code when you come back.
+- Delete messages from the server after 24 hours (TTL), and hide them as soon
+  as they expire.
+
+**It can't:**
+- Force private or incognito mode, or erase browser history. The site's URL
+  can still show up in history, especially on Android, where installed apps
+  run inside Chrome.
+- Fully stop the Firebase SDK touching device storage. The SDK keeps a small
+  usage "heartbeat" record (dates only, no messages) in IndexedDB, outside
+  this app's code.
+- Act as a hard lock. The "installed app only" check is a soft gate that a
+  technical user can get around (for example with browser dev tools).
+- Act as strong security. Anyone who learns or guesses a 6-digit code gets
+  in as that person.
+- Stop screenshots, screen recording, keyboard learning or predictive text,
+  notification previews, or network/DNS logs on the device, network or
+  ISP. Google (Firebase) can see message contents on its servers.
+- Guarantee that "Delete chat now" removes copies already seen or captured
+  by others.

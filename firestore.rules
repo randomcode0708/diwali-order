@@ -1,0 +1,77 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // The only accounts allowed in. Keep in step with USERS in public/app.js.
+    function isMember() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email in ['saurabh@chat.invalid', 'anil@chat.invalid'];
+    }
+
+    match /messages/{messageId} {
+      allow read: if isMember();
+
+      // Create: own uid and email, 1-1000 characters, expireAt a future
+      // timestamp no more than 25 hours ahead (retention is 24 hours).
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['roomId', 'uid', 'email', 'text', 'createdAt', 'expireAt', 'replyTo'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.roomId == 'main'
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 1000
+        && request.resource.data.createdAt == request.time
+        // Optional quote of the message being replied to.
+        && (!('replyTo' in request.resource.data) || (
+          request.resource.data.replyTo is map
+          && request.resource.data.replyTo.keys().hasOnly(['id', 'email', 'text'])
+          && request.resource.data.replyTo.id is string
+          && request.resource.data.replyTo.id.size() <= 40
+          && request.resource.data.replyTo.email is string
+          && request.resource.data.replyTo.email.size() <= 100
+          && request.resource.data.replyTo.text is string
+          && request.resource.data.replyTo.text.size() <= 100))
+        && request.resource.data.expireAt is timestamp
+        && request.resource.data.expireAt > request.time
+        && request.resource.data.expireAt <= request.time + duration.value(25, 'h');
+
+      // Delete: any member, so "Delete chat now" removes everyone's messages.
+      allow delete: if isMember();
+
+      // No updates.
+    }
+
+    // Presence: one doc per member (ID = their email), refreshed every 30 s.
+    match /presence/{email} {
+      allow read: if isMember();
+      allow create, update: if isMember()
+        && email == request.auth.token.email
+        && request.resource.data.keys().hasOnly(['online', 'lastSeen', 'expireAt'])
+        && request.resource.data.online is bool
+        && request.resource.data.lastSeen == request.time
+        && request.resource.data.expireAt is timestamp
+        && request.resource.data.expireAt > request.time
+        && request.resource.data.expireAt <= request.time + duration.value(25, 'h');
+    }
+
+    // Read receipts: one doc per member (ID = their email). Holds the
+    // createdAt of the newest message they have received and seen.
+    match /receipts/{email} {
+      allow read: if isMember();
+      allow create, update: if isMember()
+        && email == request.auth.token.email
+        && request.resource.data.keys().hasOnly(['deliveredUpTo', 'readUpTo'])
+        && request.resource.data.deliveredUpTo is timestamp
+        && request.resource.data.readUpTo is timestamp
+        && request.resource.data.deliveredUpTo <= request.time
+        && request.resource.data.readUpTo <= request.time;
+    }
+
+    // Deny everything else.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

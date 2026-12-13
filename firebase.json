@@ -1,0 +1,29 @@
+{
+  "hosting": {
+    "site": "webx-connect",
+    "public": "public",
+    "ignore": [
+      "**/.*"
+    ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-store"
+          },
+          {
+            "key": "Referrer-Policy",
+            "value": "no-referrer"
+          }
+        ]
+      }
+    ]
+  },
+  "firestore": {
+    "database": "chat",
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  }
+}
