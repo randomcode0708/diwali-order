@@ -33,7 +33,50 @@ const USERS = [
   { name: "Saurabh", email: "saurabh@chat.invalid" },
   { name: "Anil", email: "anil@chat.invalid" },
 ];
-const nameOf = (email) => (USERS.find((u) => u.email === email) || { name: "?" }).name;
+// A second PIN opens a made-up chat that never touches Firebase. Only its
+// SHA-256 fingerprint is kept here.
+const DECOY_PIN_SHA256 = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
+const DECOY_ME = "me@decoy.invalid";
+const DECOY_OTHER = "it@decoy.invalid";
+const nameOf = (email) => email === DECOY_OTHER ? "Saurabh (IT)"
+  : (USERS.find((u) => u.email === email) || { name: "?" }).name;
+
+async function sha256(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Firestore-Timestamp look-alike for the made-up chat.
+const fakeTime = (ms) => ({ toMillis: () => ms, toDate: () => new Date(ms) });
+
+// The made-up chat, dated 7 days before the moment the PIN is entered.
+function decoyMessages() {
+  const day = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+  const I = DECOY_OTHER, ME = DECOY_ME;
+  const script = [
+    ["10:02", ME, "Hi Saurabh, my laptop has been really slow since yesterday's update. Takes ages to open anything."],
+    ["10:05", I, "Hi, which model is it? And can you send me the asset tag on the sticker underneath?"],
+    ["10:06", ME, "Dell Latitude 5440, asset tag LT-4471"],
+    ["10:09", I, "Thanks. I can see it. The device is flagged as missing a security patch, so its network access was restricted automatically."],
+    ["10:10", ME, "That explains it. I can't open SharePoint or connect to the VPN either."],
+    ["10:12", I, "Yes, VPN is blocked until the patch is installed. Please restart and keep it plugged in for about 20 minutes so the update can finish."],
+    ["10:13", ME, "Ok restarting now"],
+    ["10:41", ME, "It installed 3 updates but Wi-Fi still says \"limited connectivity\""],
+    ["10:44", I, "I've raised ticket INC0048213 with the network team to lift the block. It can take a few hours."],
+    ["10:45", ME, "Will I lose any files?"],
+    ["10:47", I, "No, nothing gets deleted. Just don't use a personal hotspot to get around it in the meantime."],
+    ["10:48", ME, "Got it 👍"],
+    ["15:20", I, "Network team has cleared your device. Can you check now?"],
+    ["15:26", ME, "Working now, VPN connected and it's much faster. Thanks!"],
+    ["15:27", I, "Great, closing the ticket. Ping me if it happens again."],
+  ];
+  return script.map(([hm, email, text], i) => {
+    const [h, m] = hm.split(":").map(Number);
+    const t = new Date(day);
+    t.setHours(h, m, 0, 0);
+    return { id: "d" + i, email, text, createdAt: fakeTime(t.getTime()), expireAt: fakeTime(8.64e15) };
+  });
+}
 
 async function start() {
   const [{ initializeApp }, authMod, fs] = await Promise.all([
@@ -44,7 +87,7 @@ async function start() {
   const { initializeAuth, inMemoryPersistence, signInWithEmailAndPassword, signOut } = authMod;
   const {
     initializeFirestore, memoryLocalCache, collection, doc, query, where, orderBy,
-    onSnapshot, addDoc, setDoc, getDocs, writeBatch, serverTimestamp, Timestamp,
+    onSnapshot, addDoc, setDoc, getDoc, getDocs, writeBatch, serverTimestamp, Timestamp,
   } = fs;
 
   // Firebase Hosting serves this project's web config at this reserved URL.
@@ -55,6 +98,8 @@ async function start() {
   const messagesCol = collection(db, "messages");
   const presenceCol = collection(db, "presence");
   const receiptsCol = collection(db, "receipts");
+  // GIFs too big for one message are split into parts/{messageId}-{n}.
+  const partsCol = collection(db, "parts");
 
   const ROOM_ID = "main"; // one shared room for everyone
   const HEARTBEAT_MS = 30 * 1000; // how often we say "still here"
@@ -77,6 +122,7 @@ async function start() {
   let myDelivered = 0;
   let myRead = 0;
   let queue = Promise.resolve(); // runs login/leave one after another
+  let decoy = false; // showing the made-up chat
 
   // Login screen: just a code. The code is tried against each person's
   // account in turn (Firebase checks it); the one it opens decides who you are.
@@ -119,6 +165,7 @@ async function start() {
       return;
     }
     queue = queue.then(async () => {
+      if (await sha256(code) === DECOY_PIN_SHA256) { enterDecoy(); return; }
       $("login-error").textContent = "Checking…";
       let ok = false;
       for (const u of USERS) {
@@ -144,9 +191,35 @@ async function start() {
     });
   });
 
+  // Made-up chat: shown like the real one, kept only on screen, nothing sent.
+  function enterDecoy() {
+    decoy = true;
+    messages = decoyMessages();
+    $("login-error").textContent = "";
+    $("login").hidden = true;
+    $("chat").hidden = false;
+    renderMessages();
+    renderPeople();
+    $("messages").scrollTop = $("messages").scrollHeight;
+  }
+  const myEmail = () => decoy ? DECOY_ME : auth.currentUser && auth.currentUser.email;
+
   $("send-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = $("text").value.trim();
+    if (decoy && (text || pendingImage)) {
+      $("text").value = "";
+      const m = { id: "d" + Date.now(), email: DECOY_ME, text: text.slice(0, 1000),
+        createdAt: fakeTime(Date.now()), expireAt: fakeTime(8.64e15) };
+      if (replyTo) m.replyTo = replyTo;
+      if (pendingImage) m.image = pendingImage;
+      setReply(null);
+      setImage(null);
+      messages.push(m);
+      renderMessages();
+      $("messages").scrollTop = $("messages").scrollHeight;
+      return;
+    }
     if ((!text && !pendingImage) || !unsubMessages || !auth.currentUser) return;
     $("text").value = "";
     const msg = {
@@ -158,10 +231,32 @@ async function start() {
       expireAt: Timestamp.fromMillis(Date.now() + RETENTION_MS),
     };
     if (replyTo) msg.replyTo = replyTo;
-    if (pendingImage) msg.image = pendingImage;
+    const image = pendingImage;
     setReply(null);
     setImage(null);
-    await addDoc(messagesCol, msg).catch(() => alert("Could not send. Try again."));
+    if (!image || image.length <= MAX_IMAGE_CHARS) {
+      if (image) msg.image = image;
+      await addDoc(messagesCol, msg).catch(() => alert("Could not send. Try again."));
+      return;
+    }
+    // Big GIF: upload the parts first, then the message that points to them.
+    const ref = doc(messagesCol);
+    const parts = [];
+    for (let i = 0; i < image.length; i += PART_CHARS) parts.push(image.slice(i, i + PART_CHARS));
+    msg.imageParts = parts.length;
+    bigImages.set(ref.id, image); // the sender sees it straight away
+    const status = $("send-status");
+    try {
+      for (let i = 0; i < parts.length; i++) {
+        status.hidden = false;
+        status.textContent = "Sending GIF… " + Math.round((i / parts.length) * 100) + "%";
+        await setDoc(doc(partsCol, ref.id + "-" + i), { email: msg.email, data: parts[i], expireAt: msg.expireAt });
+      }
+      await setDoc(ref, msg);
+    } catch {
+      alert("Could not send the GIF. Try again.");
+    }
+    status.hidden = true;
   });
 
   // ---- Bottom menu ("sheet") used for message actions and attach options.
@@ -197,7 +292,7 @@ async function start() {
     if (m.text) {
       items.push({ label: "Copy text", run: () => navigator.clipboard.writeText(m.text).catch(() => {}) });
     }
-    if (safeImage(m.image)) items.push({ label: "View image", run: () => view(m.image) });
+    if (imageOf(m)) items.push({ label: "View image", run: () => view(imageOf(m)) });
     items.push({ label: "Select", run: () => { setSelecting(true); toggleSelected(id, true); } });
     items.push({ label: "Delete for everyone", danger: true, run: () => deleteIds([id]) });
     const preview = quoteParts(quoteOf(m));
@@ -205,7 +300,8 @@ async function start() {
   }
 
   function quoteOf(m) {
-    const label = safeImage(m.image) ? (m.image.startsWith("data:image/gif") ? "GIF" : "Photo") : "";
+    const label = m.imageParts ? "GIF"
+      : safeImage(m.image) ? (m.image.startsWith("data:image/gif") ? "GIF" : "Photo") : "";
     const text = m.text || label;
     return { id: m.id, email: m.email || m.code || "", text: (label && m.text ? label + ": " : "") .concat(text).slice(0, 100) };
   }
@@ -273,10 +369,21 @@ async function start() {
     const n = ids.length === 1 ? "this message" : "these " + ids.length + " messages";
     if (!confirm("Delete " + n + " for everyone?")) return;
     setSelecting(false);
-    for (let i = 0; i < ids.length; i += 500) {
+    if (decoy) { messages = messages.filter((m) => !ids.includes(m.id)); renderMessages(); return; }
+    const refs = [];
+    for (const id of ids) {
+      refs.push(doc(messagesCol, id));
+      const m = messages.find((x) => x.id === id);
+      for (let n = 0; m && n < (m.imageParts || 0); n++) refs.push(doc(partsCol, id + "-" + n));
+    }
+    await deleteRefs(refs).catch(() => alert("Could not delete. Try again."));
+  }
+
+  async function deleteRefs(refs) {
+    for (let i = 0; i < refs.length; i += 400) {
       const batch = writeBatch(db);
-      ids.slice(i, i + 500).forEach((id) => batch.delete(doc(messagesCol, id)));
-      await batch.commit().catch(() => alert("Could not delete. Try again."));
+      refs.slice(i, i + 400).forEach((r) => batch.delete(r));
+      await batch.commit();
     }
   }
 
@@ -304,10 +411,51 @@ async function start() {
     $("select-delete").disabled = selected.size === 0;
   }
 
-  // ---- Photos and GIFs. Stored inside the message as a data: URL, so the
-  // whole message must stay under Firestore's 1 MiB document limit.
+  // ---- Photos and GIFs, as data: URLs. Up to ~700 KB goes inside the
+  // message (Firestore's limit is 1 MiB a document). Bigger GIFs, up to
+  // 10 MB, are split into parts and only downloaded when shown on screen.
   const MAX_IMAGE_CHARS = 950000; // about 700 KB of image
+  const MAX_GIF_BYTES = 10 * 1000 * 1000;
+  const PART_CHARS = 900000;
+  const MAX_BIG_CHARS = 16 * PART_CHARS;
   let pendingImage = null;
+  const bigImages = new Map(); // messageId -> data: URL, memory only
+  const loadingBig = new Set();
+  const bigObserver = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) loadBig(e.target.dataset.big, Number(e.target.dataset.parts));
+  }, { root: $("messages"), rootMargin: "200px" });
+
+  async function loadBig(id, n) {
+    if (bigImages.has(id) || loadingBig.has(id) || !(n > 0 && n <= 16)) return;
+    loadingBig.add(id);
+    try {
+      const snaps = await Promise.all([...Array(n).keys()].map((i) => getDoc(doc(partsCol, id + "-" + i))));
+      const url = snaps.map((d) => (d.exists() ? d.data().data : "")).join("");
+      if (!safeImage(url)) throw new Error("bad");
+      if (!messages.some((m) => m.id === id)) return; // signed out or deleted meanwhile
+      bigImages.set(id, url);
+      for (const ph of $("messages").querySelectorAll(".msg-img.loading")) {
+        if (ph.dataset.big === id) ph.replaceWith(imgEl(url));
+      }
+    } catch {
+      for (const ph of $("messages").querySelectorAll(".msg-img.loading")) {
+        if (ph.dataset.big === id) ph.textContent = "GIF unavailable";
+      }
+    } finally {
+      loadingBig.delete(id);
+    }
+  }
+
+  function imgEl(url) {
+    const img = document.createElement("img");
+    img.className = "msg-img";
+    img.alt = "";
+    img.src = url;
+    return img;
+  }
+
+  // A message's image: inline, or a big GIF already downloaded.
+  const imageOf = (m) => (safeImage(m.image) ? m.image : bigImages.get(m.id) || null);
 
   $("attach").addEventListener("click", () => {
     openSheet([], [
@@ -349,11 +497,11 @@ async function start() {
     try {
       let url;
       if (file.type === "image/gif") {
-        url = await readAsDataURL(file); // shrinking would lose the animation
-        if (url.length > MAX_IMAGE_CHARS) {
-          alert("This GIF is too big (" + (file.size / 1e6).toFixed(1) + " MB). The limit is about 0.7 MB.");
+        if (file.size > MAX_GIF_BYTES) {
+          alert("This GIF is too big (" + (file.size / 1e6).toFixed(1) + " MB). The limit is 10 MB.");
           return;
         }
+        url = await readAsDataURL(file); // shrinking would lose the animation
       } else {
         url = await readAsDataURL(file);
         if (url.length > MAX_IMAGE_CHARS || !safeImage(url)) url = await shrink(file);
@@ -398,7 +546,7 @@ async function start() {
 
   // Only plain raster images in a data: URL are ever shown (never SVG or links).
   function safeImage(url) {
-    return typeof url === "string" && url.length <= MAX_IMAGE_CHARS
+    return typeof url === "string" && url.length <= MAX_BIG_CHARS
       && /^data:image\/(gif|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url);
   }
 
@@ -423,7 +571,7 @@ async function start() {
   // Sender name and shortened text of a quoted message.
   function quoteParts(r) {
     const n = document.createElement("b");
-    const me = auth.currentUser && auth.currentUser.email;
+    const me = myEmail();
     n.textContent = r.email === me ? "You"
       : r.email && r.email.includes("@") ? nameOf(r.email) : (r.email || "?");
     const t = document.createElement("span");
@@ -440,14 +588,16 @@ async function start() {
   }
 
   $("delete").addEventListener("click", async () => {
+    if (decoy) {
+      if (confirm("Delete every message for everyone?")) { messages = []; renderMessages(); }
+      return;
+    }
     if (!unsubMessages || !confirm("Delete every message for everyone?")) return;
     // No expireAt filter here: expired but not yet removed messages go too.
     const snap = await getDocs(query(messagesCol, where("roomId", "==", ROOM_ID)));
-    for (let i = 0; i < snap.docs.length; i += 500) {
-      const batch = writeBatch(db);
-      snap.docs.slice(i, i + 500).forEach((d) => batch.delete(d.ref));
-      await batch.commit();
-    }
+    const parts = await getDocs(partsCol); // big GIFs' parts, orphans included
+    await deleteRefs([...snap.docs, ...parts.docs].map((d) => d.ref))
+      .catch(() => alert("Could not delete everything. Try again."));
   });
 
   // Leave no trace when the app is hidden or closed: clear and sign out.
@@ -519,11 +669,13 @@ async function start() {
     // Only jump to the newest message if you were already at the bottom.
     const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
     const keep = list.scrollTop;
+    bigObserver.disconnect();
     list.replaceChildren();
-    if (!auth.currentUser) return;
+    const me = myEmail();
+    if (!me) return;
     const now = Date.now();
-    const me = auth.currentUser.email;
     let prev = null;
+    let lastDay = "";
     for (const m of messages) {
       if (!m.expireAt || m.expireAt.toMillis() <= now) continue;
       const sender = m.email || m.code || "?"; // old messages have a code
@@ -531,7 +683,17 @@ async function start() {
       const mine = m.email === me;
       const time = m.createdAt ? m.createdAt.toDate() : new Date();
       // Like most chat apps, group messages from the same person sent close together.
-      const first = !prev || prev.sender !== sender || time - prev.time > 5 * 60 * 1000;
+      // Date line ("Today", "Yesterday", "Sun, 13 Dec") when the day changes.
+      const day = time.toDateString();
+      const newDay = day !== lastDay;
+      if (newDay) {
+        lastDay = day;
+        const d = document.createElement("li");
+        d.className = "day";
+        d.textContent = dayLabel(time);
+        list.append(d);
+      }
+      const first = newDay || !prev || prev.sender !== sender || time - prev.time > 5 * 60 * 1000;
       prev = { sender, time };
 
       const li = document.createElement("li");
@@ -558,12 +720,15 @@ async function start() {
         q.append(...quoteParts(m.replyTo));
         bubble.append(q);
       }
-      if (safeImage(m.image)) {
-        const img = document.createElement("img");
-        img.className = "msg-img";
-        img.alt = "";
-        img.src = m.image;
-        bubble.append(img);
+      if (imageOf(m)) bubble.append(imgEl(imageOf(m)));
+      else if (m.imageParts) {
+        const ph = document.createElement("div");
+        ph.className = "msg-img loading";
+        ph.dataset.big = m.id;
+        ph.dataset.parts = m.imageParts;
+        ph.textContent = "GIF · loading…";
+        bubble.append(ph);
+        bigObserver.observe(ph);
       }
       bubble.append(...linkify(m.text || ""));
       if (mine) bubble.append(tick(m));
@@ -577,13 +742,24 @@ async function start() {
     markRead();
   }
 
+  function dayLabel(d) {
+    const today = new Date();
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    if (d.toDateString() === today.toDateString()) return "Today";
+    if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+    const opts = { weekday: "short", day: "numeric", month: "short" };
+    if (d.getFullYear() !== today.getFullYear()) opts.year = "numeric";
+    return d.toLocaleDateString([], opts);
+  }
+
   // Sending (clock), sent (one tick), delivered (two ticks), read (two
   // coloured ticks). With several people, delivered/read means all of them.
   function tick(m) {
     const t = document.createElement("span");
     t.className = "tick";
     let state = "sending";
-    if (!m.pending && m.createdAt) {
+    if (decoy) state = "read";
+    else if (!m.pending && m.createdAt) {
       const ts = m.createdAt.toMillis();
       const others = USERS.filter((u) => u.email !== m.email);
       const r = (u) => receipts[u.email] || { delivered: 0, read: 0 };
@@ -681,9 +857,9 @@ async function start() {
   }
 
   function renderPeople() {
-    if (!auth.currentUser) return;
-    const me = auth.currentUser.email;
-    const meOnline = connected && navigator.onLine;
+    const me = myEmail();
+    if (!me) return;
+    const meOnline = decoy ? navigator.onLine : connected && navigator.onLine;
     $("me").replaceChildren(
       label("You", meOnline ? "Available" : "Offline"),
       avatar("You", meOnline),
@@ -692,6 +868,12 @@ async function start() {
     const now = Date.now();
     const list = $("people");
     list.replaceChildren();
+    if (decoy) {
+      const li = document.createElement("li");
+      li.append(avatar("Saurabh (IT)", false), label("Saurabh (IT)", "Offline · last seen 5 days ago"));
+      list.append(li);
+      return;
+    }
     for (const u of USERS) {
       if (u.email === me) continue;
       const p = people.find((x) => x.email === u.email);
@@ -727,7 +909,11 @@ async function start() {
 
   function leave() {
     // Clear the screen right away, then mark offline and sign out.
+    decoy = false;
     messages = [];
+    bigImages.clear();
+    bigObserver.disconnect();
+    $("send-status").hidden = true;
     people = [];
     connected = false;
     receipts = {};
