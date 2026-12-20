@@ -15,12 +15,18 @@ service cloud.firestore {
       // Create: own uid and email, 1-1000 characters, expireAt a future
       // timestamp no more than 25 hours ahead (retention is 24 hours).
       allow create: if isMember()
-        && request.resource.data.keys().hasOnly(['roomId', 'uid', 'email', 'text', 'createdAt', 'expireAt', 'replyTo'])
+        && request.resource.data.keys().hasOnly(['roomId', 'uid', 'email', 'text', 'createdAt', 'expireAt', 'replyTo', 'image'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.roomId == 'main'
         && request.resource.data.text is string
-        && request.resource.data.text.size() > 0
+        // Text may be empty only when the message carries an image.
+        && (request.resource.data.text.size() > 0 || 'image' in request.resource.data)
+        // Optional photo/GIF stored inline as a data: URL (raster types only).
+        && (!('image' in request.resource.data) || (
+          request.resource.data.image is string
+          && request.resource.data.image.size() <= 950000
+          && request.resource.data.image.matches('^data:image/(gif|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$')))
         && request.resource.data.text.size() <= 1000
         && request.resource.data.createdAt == request.time
         // Optional quote of the message being replied to.

@@ -14,6 +14,7 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
+body { height: 100dvh; } /* iPhone: fit between the browser bars */
 body {
   font: 14px/1.43 "Segoe UI", "Segoe UI Web (West European)", -apple-system,
     BlinkMacSystemFont, Roboto, "Helvetica Neue", sans-serif;
@@ -132,11 +133,6 @@ button.danger:hover { background: #fdf3f4; border-color: #f3d6db; }
 #chat.selecting #messages li.other.selected .bubble::before { right: -8px; }
 #chat.selecting #messages li.mine.selected .bubble::before { left: -8px; }
 #chat.selecting #messages li .bubble { position: relative; }
-#select-bar { display: flex; align-items: center; gap: 0.75rem; flex: 1; }
-#select-count { flex: 1; font-weight: 600; }
-button.plain { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 0.35rem 0.75rem; }
-button.plain:hover { background: var(--bg); }
-#select-cancel { border: 0; font-size: 16px; padding: 0.3rem 0.5rem; }
 button.danger:disabled { opacity: 0.4; cursor: default; }
 #messages li.flash .bubble { animation: flash 1.5s ease-out; }
 @keyframes flash { from { background: #c5cbfa; } }
@@ -155,7 +151,6 @@ button.danger:disabled { opacity: 0.4; cursor: default; }
   background: var(--surface); border-radius: 4px 4px 0 0; border-bottom: 1px solid var(--border);
 }
 #reply-bar .quote-body { flex: 1; min-width: 0; margin: 0; }
-#reply-bar + #send-form { border-top-left-radius: 0; border-top-right-radius: 0; }
 #reply-cancel { background: transparent; border: 0; color: var(--muted); font-size: 16px; padding: 0.3rem 0.5rem; }
 #messages .tick { float: right; margin: 0.35rem -0.25rem -0.2rem 0.5rem; line-height: 0; color: var(--muted); }
 #messages .tick svg { width: 16px; height: 16px; }
@@ -173,3 +168,57 @@ button.danger:disabled { opacity: 0.4; cursor: default; }
 #text { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font: inherit; font-size: 16px; padding: 0.5rem 0; color: var(--text); }
 #send { background: transparent; border: 0; color: var(--brand); padding: 0.4rem; display: inline-flex; }
 #send:hover { color: var(--brand-dark); }
+
+/* Messages: quick taps, no double-tap zoom */
+#messages { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.msg-img { display: block; max-width: min(240px, 100%); max-height: 320px; border-radius: 4px; margin: 0.15rem 0 0.25rem; }
+
+/* Bottom menu */
+#sheet { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: flex-end; }
+.sheet-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.35); }
+.sheet-panel {
+  position: relative; margin: 0 auto; width: 100%; max-width: 30rem;
+  padding: 0.5rem 0.5rem max(0.5rem, env(safe-area-inset-bottom));
+  display: flex; flex-direction: column; gap: 0.5rem;
+  animation: sheet-up .18s ease-out;
+}
+@keyframes sheet-up { from { transform: translateY(30%); opacity: 0; } }
+.sheet-preview { background: var(--surface); border-radius: 12px; padding: 0.6rem; }
+.sheet-preview .quote { margin: 0; }
+.sheet-items { display: flex; flex-direction: column; background: var(--surface); border-radius: 12px; overflow: hidden; }
+.sheet-item, .sheet-cancel {
+  background: var(--surface); border: 0; border-radius: 0; padding: 0.9rem; font-size: 17px;
+  color: var(--brand); text-align: center;
+}
+.sheet-item + .sheet-item { border-top: 1px solid var(--border); }
+.sheet-item.danger-text { color: var(--danger); }
+.sheet-cancel { border-radius: 12px; font-weight: 600; }
+.sheet-item:active, .sheet-cancel:active { background: var(--bg); }
+
+/* Selecting: bar at the bottom in place of the message box */
+#select-bar {
+  flex: none; display: flex; align-items: center; gap: 0.75rem;
+  margin: 0 0.75rem 0.75rem; margin-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  background: var(--surface); border-radius: 4px; padding: 0.35rem 0.5rem;
+  box-shadow: 0 .3px .9px rgba(0,0,0,.1);
+}
+#select-count { flex: 1; font-weight: 600; }
+#select-cancel { border: 0; font-size: 16px; padding: 0.3rem 0.5rem; }
+
+/* Image waiting to be sent */
+#attach-bar {
+  flex: none; display: flex; align-items: center; gap: 0.6rem;
+  margin: 0 0.75rem; padding: 0.4rem 0.5rem 0.3rem 0.6rem;
+  background: var(--surface); border-radius: 4px 4px 0 0; border-bottom: 1px solid var(--border);
+}
+#attach-bar img { width: 56px; height: 56px; object-fit: cover; border-radius: 4px; }
+#attach-bar .note { flex: 1; font-size: 13px; }
+#attach-cancel { background: transparent; border: 0; color: var(--muted); font-size: 16px; padding: 0.3rem 0.5rem; }
+#reply-bar:not([hidden]) ~ #send-form, #attach-bar:not([hidden]) ~ #send-form,
+#reply-bar:not([hidden]) + #attach-bar { border-top-left-radius: 0; border-top-right-radius: 0; }
+#attach { background: transparent; border: 0; color: var(--muted); padding: 0.4rem; display: inline-flex; margin-left: -0.4rem; }
+#attach:hover { color: var(--brand); }
+
+/* Full-size image */
+#viewer { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.9); display: flex; align-items: center; justify-content: center; }
+#viewer img { max-width: 100%; max-height: 100%; }
