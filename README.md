@@ -105,6 +105,10 @@ rules. Its files have been removed from this repo. To remove it from Firebase:
    ```bash
    gcloud firestore fields ttls update expireAt --collection-group=messages --enable-ttl --database=chat --project=diwali-order
    ```
+   Do the same for the parts of big GIFs:
+   ```bash
+   gcloud firestore fields ttls update expireAt --collection-group=parts --enable-ttl --database=chat --project=diwali-order
+   ```
    Optionally do the same for the presence records:
    ```bash
    gcloud firestore fields ttls update expireAt --collection-group=presence --enable-ttl --database=chat --project=diwali-order
@@ -149,11 +153,39 @@ message box (keyboards that can't insert a GIF into a web page usually copy
 it, so it can be pasted). On a computer you can also drag an image in. A
 preview appears above the box; add a caption or just send.
 
-Images are stored inside the message as a `data:` URL (field `image`, only
-GIF, PNG, JPEG or WebP), because Firebase Storage needs the paid plan. A
-Firestore document is limited to 1 MiB, so an image can be about 700 KB.
-Photos are shrunk automatically; GIFs can't be shrunk without losing the
-animation, so a larger GIF is refused. Images expire with their message.
+Images are stored as `data:` URLs (only GIF, PNG, JPEG or WebP), because
+Firebase Storage needs the paid plan. A Firestore document is limited to
+1 MiB, so up to about 700 KB goes inside the message (field `image`).
+Photos are shrunk automatically to fit. GIFs can't be shrunk without losing
+the animation, so a GIF up to 10 MB is split into documents of 900,000
+characters in `parts/{messageId}-{n}`, and the message stores how many
+(`imageParts`). Parts are uploaded first, then the message. Other people's
+apps download a big GIF only when it scrolls into view, and keep it in
+memory until the app is hidden.
+
+Deleting a message deletes its parts, and **Delete chat** deletes every
+part. Big GIFs use the free quota fast (1 GB stored, about 10 GB a month
+downloaded), so delete the chat regularly. Without TTL, nothing is removed
+automatically.
+
+## Date lines
+
+Messages are grouped under a date line: "Today", "Yesterday", or the day and
+date, such as "Sun, 13 Dec".
+
+## Second PIN
+
+The code screen also accepts a second PIN that opens a made-up, harmless
+looking support chat instead of the real room. It never contacts Firebase:
+no sign-in, no reads or writes, no online status. It is dated 7 days before
+the moment it is opened, you can type, reply and delete in it, and nothing is
+kept: it starts over every time. The PIN is stored in `app.js` only as a
+SHA-256 hash (`DECOY_PIN_SHA256`). To change it, replace that value with
+`echo -n NEWPIN | sha256sum`; it must not match anyone's real code.
+
+This only fools someone looking at the screen. The app's code is public, so a
+technical person can see that a second PIN exists, and a 6-digit PIN's hash
+can be guessed by trying every number.
 
 ## Sent, delivered and read
 

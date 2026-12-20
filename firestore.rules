@@ -15,13 +15,20 @@ service cloud.firestore {
       // Create: own uid and email, 1-1000 characters, expireAt a future
       // timestamp no more than 25 hours ahead (retention is 24 hours).
       allow create: if isMember()
-        && request.resource.data.keys().hasOnly(['roomId', 'uid', 'email', 'text', 'createdAt', 'expireAt', 'replyTo', 'image'])
+        && request.resource.data.keys().hasOnly(['roomId', 'uid', 'email', 'text', 'createdAt', 'expireAt', 'replyTo', 'image', 'imageParts'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.roomId == 'main'
         && request.resource.data.text is string
         // Text may be empty only when the message carries an image.
-        && (request.resource.data.text.size() > 0 || 'image' in request.resource.data)
+        && (request.resource.data.text.size() > 0 || 'image' in request.resource.data
+            || 'imageParts' in request.resource.data)
+        // Big GIF stored in 2-16 documents in /parts (never both kinds).
+        && (!('imageParts' in request.resource.data) || (
+          !('image' in request.resource.data)
+          && request.resource.data.imageParts is int
+          && request.resource.data.imageParts >= 2
+          && request.resource.data.imageParts <= 16))
         // Optional photo/GIF stored inline as a data: URL (raster types only).
         && (!('image' in request.resource.data) || (
           request.resource.data.image is string
@@ -47,6 +54,21 @@ service cloud.firestore {
       allow delete: if isMember();
 
       // No updates.
+    }
+
+    // Parts of a big GIF: ID is {messageId}-{n}, written before the message.
+    match /parts/{partId} {
+      allow read, delete: if isMember();
+      allow create: if isMember()
+        && partId.matches('^[A-Za-z0-9]{20}-[0-9]{1,2}$')
+        && request.resource.data.keys().hasOnly(['email', 'data', 'expireAt'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.data is string
+        && request.resource.data.data.size() > 0
+        && request.resource.data.data.size() <= 900000
+        && request.resource.data.expireAt is timestamp
+        && request.resource.data.expireAt > request.time
+        && request.resource.data.expireAt <= request.time + duration.value(25, 'h');
     }
 
     // Presence: one doc per member (ID = their email), refreshed every 30 s.
