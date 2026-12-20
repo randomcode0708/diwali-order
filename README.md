@@ -127,19 +127,33 @@ offline; if a phone kills the app first, it shows as offline about a minute
 later. Each open app costs about two
 Firestore writes a minute.
 
-## Replies
+## Message menu
 
-Tap a message to reply to it: a bar above the message box shows who wrote it
-and the start of the text (✕ cancels). The reply stores a small quote of the
-original (`replyTo`: its ID, sender and first 100 characters) and shows it
-above your text. Tap the quote to jump to the original message.
+Tap (or press and hold) a message to open a menu at the bottom of the screen:
+**Reply**, **Copy text**, **View image** (for photos and GIFs), **Select**
+and **Delete for everyone**.
 
-## Deleting selected messages
+- **Reply** shows a bar above the message box with who wrote the message and
+  the start of it (✕ cancels). The reply stores a small quote of the original
+  (`replyTo`: its ID, sender and first 100 characters); tap the quote to jump
+  to the original.
+- **Select** ticks the message and replaces the message box with a bar
+  (✕ · N selected · Delete). Tap more messages to add or remove them. Any
+  member can delete any message, like **Delete chat**.
 
-Press and hold a message (or tap **Select**) to start selecting, tap more
-messages to add or remove them, then tap **Delete**. The chosen messages are
-deleted for everyone; ✕ cancels. Like **Delete chat**, any member can delete
-any message.
+## Photos and GIFs
+
+Tap the picture button next to the message box and choose **Photo or GIF
+from library** or **Paste image**, or paste an image straight into the
+message box (keyboards that can't insert a GIF into a web page usually copy
+it, so it can be pasted). On a computer you can also drag an image in. A
+preview appears above the box; add a caption or just send.
+
+Images are stored inside the message as a `data:` URL (field `image`, only
+GIF, PNG, JPEG or WebP), because Firebase Storage needs the paid plan. A
+Firestore document is limited to 1 MiB, so an image can be about 700 KB.
+Photos are shrunk automatically; GIFs can't be shrunk without losing the
+animation, so a larger GIF is refused. Images expire with their message.
 
 ## Sent, delivered and read
 

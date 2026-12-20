@@ -147,7 +147,7 @@ async function start() {
   $("send-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const text = $("text").value.trim();
-    if (!text || !unsubMessages || !auth.currentUser) return;
+    if ((!text && !pendingImage) || !unsubMessages || !auth.currentUser) return;
     $("text").value = "";
     const msg = {
       roomId: ROOM_ID,
@@ -158,37 +158,117 @@ async function start() {
       expireAt: Timestamp.fromMillis(Date.now() + RETENTION_MS),
     };
     if (replyTo) msg.replyTo = replyTo;
+    if (pendingImage) msg.image = pendingImage;
     setReply(null);
-    await addDoc(messagesCol, msg);
+    setImage(null);
+    await addDoc(messagesCol, msg).catch(() => alert("Could not send. Try again."));
   });
 
-  // Replies: tap a message to quote it; tap a quote to jump to the original.
-  // Selection: press and hold a message (or tap Select), then tap messages
-  // to choose them, then Delete.
+  // ---- Bottom menu ("sheet") used for message actions and attach options.
+  function openSheet(preview, items) {
+    $("sheet").querySelector(".sheet-preview").replaceChildren(...preview);
+    $("sheet").querySelector(".sheet-preview").hidden = !preview.length;
+    const list = $("sheet").querySelector(".sheet-items");
+    list.replaceChildren();
+    for (const it of items) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "sheet-item" + (it.danger ? " danger-text" : "");
+      b.textContent = it.label;
+      b.addEventListener("click", () => { if (fresh()) return; closeSheet(); it.run(); });
+      list.append(b);
+    }
+    sheetOpenedAt = performance.now();
+    $("sheet").hidden = false;
+  }
+  // iPhone Safari can deliver the tap that opened the menu a second time,
+  // onto the menu itself; ignore taps in the first moment after opening.
+  let sheetOpenedAt = 0;
+  const fresh = () => performance.now() - sheetOpenedAt < 350;
+  function closeSheet() { $("sheet").hidden = true; }
+  $("sheet").querySelector(".sheet-backdrop").addEventListener("click", () => { if (!fresh()) closeSheet(); });
+  $("sheet").querySelector(".sheet-cancel").addEventListener("click", () => { if (!fresh()) closeSheet(); });
+
+  // Actions for one message: Reply, Copy, View image, Select, Delete.
+  function messageMenu(id) {
+    const m = messages.find((x) => x.id === id);
+    if (!m) return;
+    const items = [{ label: "Reply", run: () => setReply(quoteOf(m)) }];
+    if (m.text) {
+      items.push({ label: "Copy text", run: () => navigator.clipboard.writeText(m.text).catch(() => {}) });
+    }
+    if (safeImage(m.image)) items.push({ label: "View image", run: () => view(m.image) });
+    items.push({ label: "Select", run: () => { setSelecting(true); toggleSelected(id, true); } });
+    items.push({ label: "Delete for everyone", danger: true, run: () => deleteIds([id]) });
+    const preview = quoteParts(quoteOf(m));
+    openSheet([wrap("quote", preview)], items);
+  }
+
+  function quoteOf(m) {
+    const label = safeImage(m.image) ? (m.image.startsWith("data:image/gif") ? "GIF" : "Photo") : "";
+    const text = m.text || label;
+    return { id: m.id, email: m.email || m.code || "", text: (label && m.text ? label + ": " : "") .concat(text).slice(0, 100) };
+  }
+
+  function wrap(cls, nodes) {
+    const d = document.createElement("div");
+    d.className = cls;
+    d.append(...nodes);
+    return d;
+  }
+
+  // ---- Touch and mouse on messages. A short tap opens the menu (or, while
+  // selecting, ticks the message); holding opens the menu too. Pointer
+  // events are used instead of click, which iPhone Safari fires unreliably
+  // on plain elements.
+  let press = null;
   let holdTimer = null;
-  let held = false; // a hold just started selection: ignore the click after it
   $("messages").addEventListener("pointerdown", (e) => {
     const li = e.target.closest("li[data-id]");
-    held = false;
-    if (!li || e.button > 0) return;
+    if (!li || e.button > 0) { press = null; return; }
+    press = { li, x: e.clientX, y: e.clientY, held: false };
+    clearTimeout(holdTimer);
     holdTimer = setTimeout(() => {
-      held = true;
-      if (!selecting) setSelecting(true);
-      toggleSelected(li.dataset.id, true);
-      if (navigator.vibrate) navigator.vibrate(20);
-    }, 500);
+      if (!press || selecting) return;
+      press.held = true;
+      if (navigator.vibrate) navigator.vibrate(15);
+      messageMenu(press.li.dataset.id);
+    }, 450);
   });
-  for (const ev of ["pointerup", "pointercancel", "pointerleave"]) {
-    $("messages").addEventListener(ev, () => clearTimeout(holdTimer));
-  }
-  $("messages").addEventListener("scroll", () => clearTimeout(holdTimer), { passive: true });
+  $("messages").addEventListener("pointermove", (e) => {
+    if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) {
+      clearTimeout(holdTimer);
+      press = null; // it is a scroll, not a tap
+    }
+  });
+  $("messages").addEventListener("pointercancel", () => { clearTimeout(holdTimer); press = null; });
+  $("messages").addEventListener("pointerup", (e) => {
+    clearTimeout(holdTimer);
+    const p = press;
+    press = null;
+    if (!p || p.held) return;
+    if (selecting) { toggleSelected(p.li.dataset.id); return; }
+    if (e.target.closest("a")) return; // links open as normal
+    const quote = e.target.closest(".quote");
+    if (quote) { jumpTo(quote.dataset.id); return; }
+    messageMenu(p.li.dataset.id);
+  });
+  $("messages").addEventListener("click", (e) => {
+    // While selecting, or right after a hold, a link must not open.
+    if (e.target.closest("a") && selecting) e.preventDefault();
+  });
   $("messages").addEventListener("contextmenu", (e) => {
-    if (e.target.closest("li[data-id]")) e.preventDefault(); // no long-press menu
+    const li = e.target.closest("li[data-id]");
+    if (!li) return;
+    e.preventDefault(); // our menu instead of the browser's
+    if (!selecting && !(press && press.held)) messageMenu(li.dataset.id);
   });
-  $("select").addEventListener("click", () => setSelecting(true));
+
+  // ---- Selecting several messages: bar at the bottom instead of the box.
   $("select-cancel").addEventListener("click", () => setSelecting(false));
-  $("select-delete").addEventListener("click", async () => {
-    const ids = [...selected];
+  $("select-delete").addEventListener("click", () => deleteIds([...selected]));
+
+  async function deleteIds(ids) {
     if (!ids.length) return;
     const n = ids.length === 1 ? "this message" : "these " + ids.length + " messages";
     if (!confirm("Delete " + n + " for everyone?")) return;
@@ -196,17 +276,17 @@ async function start() {
     for (let i = 0; i < ids.length; i += 500) {
       const batch = writeBatch(db);
       ids.slice(i, i + 500).forEach((id) => batch.delete(doc(messagesCol, id)));
-      await batch.commit();
+      await batch.commit().catch(() => alert("Could not delete. Try again."));
     }
-  });
+  }
 
   function setSelecting(on) {
     selecting = on;
     selected.clear();
-    if (on) setReply(null);
+    if (on) { setReply(null); setImage(null); }
     $("chat").classList.toggle("selecting", on);
     $("select-bar").hidden = !on;
-    $("people").hidden = $("select").hidden = $("delete").hidden = on;
+    $("send-form").hidden = on;
     updateSelection();
   }
 
@@ -224,22 +304,113 @@ async function start() {
     $("select-delete").disabled = selected.size === 0;
   }
 
-  $("messages").addEventListener("click", (e) => {
-    if (held) { held = false; e.preventDefault(); return; }
-    if (selecting) {
-      e.preventDefault(); // in selection mode, even links just select
-      const li = e.target.closest("li[data-id]");
-      if (li) toggleSelected(li.dataset.id);
-      return;
-    }
-    if (e.target.closest("a")) return; // links open as normal
-    const quote = e.target.closest(".quote");
-    if (quote) { jumpTo(quote.dataset.id); return; }
-    const li = e.target.closest("li[data-id]");
-    if (!li) return;
-    const m = messages.find((x) => x.id === li.dataset.id);
-    if (m) setReply({ id: m.id, email: m.email || m.code || "", text: m.text.slice(0, 100) });
+  // ---- Photos and GIFs. Stored inside the message as a data: URL, so the
+  // whole message must stay under Firestore's 1 MiB document limit.
+  const MAX_IMAGE_CHARS = 950000; // about 700 KB of image
+  let pendingImage = null;
+
+  $("attach").addEventListener("click", () => {
+    openSheet([], [
+      { label: "Photo or GIF from library", run: () => $("file").click() },
+      { label: "Paste image", run: pasteFromClipboard },
+    ]);
   });
+  $("file").addEventListener("change", () => {
+    const f = $("file").files[0];
+    $("file").value = "";
+    if (f) useImageFile(f);
+  });
+  $("attach-cancel").addEventListener("click", () => setImage(null));
+  // Pasting an image (e.g. a GIF a keyboard copied) into the message box.
+  $("text").addEventListener("paste", (e) => {
+    const f = [...(e.clipboardData ? e.clipboardData.files : [])].find((x) => x.type.startsWith("image/"));
+    if (f) { e.preventDefault(); useImageFile(f); }
+  });
+  // Drag and drop on a computer.
+  $("chat").addEventListener("dragover", (e) => e.preventDefault());
+  $("chat").addEventListener("drop", (e) => {
+    const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/"));
+    if (f) { e.preventDefault(); useImageFile(f); }
+  });
+
+  async function pasteFromClipboard() {
+    try {
+      for (const item of await navigator.clipboard.read()) {
+        const type = item.types.find((t) => t.startsWith("image/"));
+        if (type) { useImageFile(await item.getType(type)); return; }
+      }
+      alert("There is no image on the clipboard. Copy a photo or GIF first.");
+    } catch {
+      alert("Could not read the clipboard. Long-press the message box and choose Paste instead.");
+    }
+  }
+
+  async function useImageFile(file) {
+    try {
+      let url;
+      if (file.type === "image/gif") {
+        url = await readAsDataURL(file); // shrinking would lose the animation
+        if (url.length > MAX_IMAGE_CHARS) {
+          alert("This GIF is too big (" + (file.size / 1e6).toFixed(1) + " MB). The limit is about 0.7 MB.");
+          return;
+        }
+      } else {
+        url = await readAsDataURL(file);
+        if (url.length > MAX_IMAGE_CHARS || !safeImage(url)) url = await shrink(file);
+      }
+      if (!safeImage(url)) { alert("This kind of image can't be sent."); return; }
+      setImage(url);
+    } catch {
+      alert("Could not open that image.");
+    }
+  }
+
+  function readAsDataURL(blob) {
+    return new Promise((ok, fail) => {
+      const r = new FileReader();
+      r.onload = () => ok(r.result);
+      r.onerror = fail;
+      r.readAsDataURL(blob);
+    });
+  }
+
+  // Re-encode a photo as JPEG, smaller each try, until it fits.
+  async function shrink(file) {
+    const img = await createImageBitmap(file);
+    for (const [side, q] of [[1600, 0.82], [1280, 0.75], [1024, 0.7], [800, 0.65], [640, 0.6]]) {
+      const k = Math.min(1, side / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k);
+      c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      const url = c.toDataURL("image/jpeg", q);
+      if (url.length <= MAX_IMAGE_CHARS) return url;
+    }
+    throw new Error("too big");
+  }
+
+  function setImage(url) {
+    pendingImage = url;
+    $("attach-bar").hidden = !url;
+    if (url) { $("attach-preview").src = url; $("text").focus(); }
+    else $("attach-preview").removeAttribute("src");
+  }
+
+  // Only plain raster images in a data: URL are ever shown (never SVG or links).
+  function safeImage(url) {
+    return typeof url === "string" && url.length <= MAX_IMAGE_CHARS
+      && /^data:image\/(gif|png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url);
+  }
+
+  function view(url) {
+    $("viewer").querySelector("img").src = url;
+    $("viewer").hidden = false;
+  }
+  $("viewer").addEventListener("click", () => {
+    $("viewer").hidden = true;
+    $("viewer").querySelector("img").removeAttribute("src");
+  });
+
   $("reply-cancel").addEventListener("click", () => setReply(null));
 
   function setReply(r) {
@@ -387,7 +558,14 @@ async function start() {
         q.append(...quoteParts(m.replyTo));
         bubble.append(q);
       }
-      bubble.append(...linkify(m.text));
+      if (safeImage(m.image)) {
+        const img = document.createElement("img");
+        img.className = "msg-img";
+        img.alt = "";
+        img.src = m.image;
+        bubble.append(img);
+      }
+      bubble.append(...linkify(m.text || ""));
       if (mine) bubble.append(tick(m));
       li.append(bubble);
       list.append(li);
@@ -560,7 +738,10 @@ async function start() {
     $("me").replaceChildren();
     $("text").value = "";
     setReply(null);
+    setImage(null);
     setSelecting(false);
+    closeSheet();
+    $("viewer").hidden = true;
     clearCode();
     $("chat").hidden = true;
     $("login-error").textContent = "";
