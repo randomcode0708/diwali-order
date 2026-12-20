@@ -56,18 +56,18 @@ function decoyMessages() {
   const script = [
     ["10:02", ME, "Hi Saurabh, my laptop has been really slow since yesterday's update. Takes ages to open anything."],
     ["10:05", I, "Hi, which model is it? And can you send me the asset tag on the sticker underneath?"],
-    ["10:06", ME, "Dell Latitude 5440, asset tag LT-4471"],
+    ["10:06", ME, "MacBook Pro 14\" (M3), asset tag LT-4471"],
     ["10:09", I, "Thanks. I can see it. The device is flagged as missing a security patch, so its network access was restricted automatically."],
-    ["10:10", ME, "That explains it. I can't open SharePoint or connect to the VPN either."],
-    ["10:12", I, "Yes, VPN is blocked until the patch is installed. Please restart and keep it plugged in for about 20 minutes so the update can finish."],
+    ["10:10", ME, "That explains it. I can't connect to my Devpods and Terrablob downloads are really slow too."],
+    ["10:12", I, "Yes, Devpod access is blocked until the patch is installed, and Terrablob traffic is throttled. Please restart and keep it plugged in for about 20 minutes so the update can finish."],
     ["10:13", ME, "Ok restarting now"],
-    ["10:41", ME, "It installed 3 updates but Wi-Fi still says \"limited connectivity\""],
+    ["10:41", ME, "It installed the macOS update but Devpods still time out"],
     ["10:44", I, "I've raised ticket INC0048213 with the network team to lift the block. It can take a few hours."],
     ["10:45", ME, "Will I lose any files?"],
     ["10:47", I, "No, nothing gets deleted. Just don't use a personal hotspot to get around it in the meantime."],
     ["10:48", ME, "Got it 👍"],
     ["15:20", I, "Network team has cleared your device. Can you check now?"],
-    ["15:26", ME, "Working now, VPN connected and it's much faster. Thanks!"],
+    ["15:26", ME, "Working now, Devpods connect again and Terrablob downloads are fast. Thanks!"],
     ["15:27", I, "Great, closing the ticket. Ping me if it happens again."],
   ];
   return script.map(([hm, email, text], i) => {
