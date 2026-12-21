@@ -6,11 +6,21 @@ service cloud.firestore {
     function isMember() {
       return request.auth != null
         && request.auth.token.firebase.sign_in_provider == 'password'
-        && request.auth.token.email in ['saurabh@chat.invalid', 'anil@chat.invalid'];
+        && request.auth.token.email in ['saurabh@chat.invalid', 'anil@chat.invalid',
+                                        'testa@chat.invalid', 'testb@chat.invalid'];
+    }
+
+    // Test accounts live in their own room, 'test'; everyone else in 'main'.
+    function isTester(email) {
+      return email in ['testa@chat.invalid', 'testb@chat.invalid'];
+    }
+    function inMyRoom(roomId) {
+      return (isTester(request.auth.token.email) && roomId == 'test')
+        || (!isTester(request.auth.token.email) && roomId == 'main');
     }
 
     match /messages/{messageId} {
-      allow read: if isMember();
+      allow read: if isMember() && inMyRoom(resource.data.roomId);
 
       // Create: own uid and email, 1-1000 characters, expireAt a future
       // timestamp no more than 25 hours ahead (retention is 24 hours).
@@ -18,7 +28,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['roomId', 'uid', 'email', 'text', 'createdAt', 'expireAt', 'replyTo', 'image', 'imageParts'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.email == request.auth.token.email
-        && request.resource.data.roomId == 'main'
+        && inMyRoom(request.resource.data.roomId)
         && request.resource.data.text is string
         // Text may be empty only when the message carries an image.
         && (request.resource.data.text.size() > 0 || 'image' in request.resource.data
@@ -51,17 +61,18 @@ service cloud.firestore {
         && request.resource.data.expireAt <= request.time + duration.value(25, 'h');
 
       // Delete: any member, so "Delete chat now" removes everyone's messages.
-      allow delete: if isMember();
+      allow delete: if isMember() && inMyRoom(resource.data.roomId);
 
       // No updates.
     }
 
     // Parts of a big GIF: ID is {messageId}-{n}, written before the message.
     match /parts/{partId} {
-      allow read, delete: if isMember();
+      allow read, delete: if isMember() && inMyRoom(resource.data.roomId);
       allow create: if isMember()
         && partId.matches('^[A-Za-z0-9]{20}-[0-9]{1,2}$')
-        && request.resource.data.keys().hasOnly(['email', 'data', 'expireAt'])
+        && request.resource.data.keys().hasOnly(['email', 'roomId', 'data', 'expireAt'])
+        && inMyRoom(request.resource.data.roomId)
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.data is string
         && request.resource.data.data.size() > 0
@@ -69,6 +80,16 @@ service cloud.firestore {
         && request.resource.data.expireAt is timestamp
         && request.resource.data.expireAt > request.time
         && request.resource.data.expireAt <= request.time + duration.value(25, 'h');
+    }
+
+    // "Typing": one doc per member (ID = their email), seen only in their room.
+    match /typing/{email} {
+      allow read: if isMember() && isTester(email) == isTester(request.auth.token.email);
+      allow create, update: if isMember()
+        && email == request.auth.token.email
+        && request.resource.data.keys().hasOnly(['typing', 'at'])
+        && request.resource.data.typing is bool
+        && request.resource.data.at == request.time;
     }
 
     // Presence: one doc per member (ID = their email), refreshed every 30 s.

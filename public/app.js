@@ -28,11 +28,15 @@ if (!installed) {
 // The people allowed in. To add someone, create the account in Firebase
 // (Authentication → Users → Add user, email name@chat.invalid, password =
 // their 6-digit code; every code must be different), add them here and to
-// isMember() in firestore.rules.
+// isMember() in firestore.rules. Test accounts use their own "test" room
+// (see isTester() in firestore.rules), so testing never touches the real one.
 const USERS = [
-  { name: "Saurabh", email: "saurabh@chat.invalid" },
-  { name: "Anil", email: "anil@chat.invalid" },
+  { name: "Saurabh", email: "saurabh@chat.invalid", room: "main" },
+  { name: "Anil", email: "anil@chat.invalid", room: "main" },
+  { name: "Tester A", email: "testa@chat.invalid", room: "test" },
+  { name: "Tester B", email: "testb@chat.invalid", room: "test" },
 ];
+const roomOf = (email) => (USERS.find((u) => u.email === email) || { room: "main" }).room;
 // A second PIN opens a made-up chat that never touches Firebase. Only its
 // SHA-256 fingerprint is kept here.
 const DECOY_PIN_SHA256 = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
@@ -101,7 +105,10 @@ async function start() {
   // GIFs too big for one message are split into parts/{messageId}-{n}.
   const partsCol = collection(db, "parts");
 
-  const ROOM_ID = "main"; // one shared room for everyone
+  const typingCol = collection(db, "typing");
+  // One shared room for everyone (test accounts have their own).
+  const myRoom = () => roomOf(auth.currentUser && auth.currentUser.email);
+  const roommates = () => USERS.filter((u) => u.room === myRoom() && u.email !== auth.currentUser.email);
   const HEARTBEAT_MS = 30 * 1000; // how often we say "still here"
   const ONLINE_MS = 75 * 1000; // no heartbeat for this long = offline
 
@@ -168,7 +175,11 @@ async function start() {
       if (await sha256(code) === DECOY_PIN_SHA256) { enterDecoy(); return; }
       $("login-error").textContent = "Checking…";
       let ok = false;
-      for (const u of USERS) {
+      // Test accounts are tried first, so testing never counts as a wrong
+      // code against a real person's account (Firebase locks an account for
+      // a while after many wrong codes).
+      const order = [...USERS.filter((u) => u.room !== "main"), ...USERS.filter((u) => u.room === "main")];
+      for (const u of order) {
         try {
           await signInWithEmailAndPassword(auth, u.email, code);
           ok = true;
@@ -222,8 +233,9 @@ async function start() {
     }
     if ((!text && !pendingImage) || !unsubMessages || !auth.currentUser) return;
     $("text").value = "";
+    setTyping(false);
     const msg = {
-      roomId: ROOM_ID,
+      roomId: myRoom(),
       uid: auth.currentUser.uid,
       email: auth.currentUser.email,
       text: text.slice(0, 1000),
@@ -250,7 +262,7 @@ async function start() {
       for (let i = 0; i < parts.length; i++) {
         status.hidden = false;
         status.textContent = "Sending GIF… " + Math.round((i / parts.length) * 100) + "%";
-        await setDoc(doc(partsCol, ref.id + "-" + i), { email: msg.email, data: parts[i], expireAt: msg.expireAt });
+        await setDoc(doc(partsCol, ref.id + "-" + i), { email: msg.email, roomId: msg.roomId, data: parts[i], expireAt: msg.expireAt });
       }
       await setDoc(ref, msg);
     } catch {
@@ -594,8 +606,9 @@ async function start() {
     }
     if (!unsubMessages || !confirm("Delete every message for everyone?")) return;
     // No expireAt filter here: expired but not yet removed messages go too.
-    const snap = await getDocs(query(messagesCol, where("roomId", "==", ROOM_ID)));
-    const parts = await getDocs(partsCol); // big GIFs' parts, orphans included
+    const snap = await getDocs(query(messagesCol, where("roomId", "==", myRoom())));
+    // Big GIFs' parts, orphans included.
+    const parts = await getDocs(query(partsCol, where("roomId", "==", myRoom())));
     await deleteRefs([...snap.docs, ...parts.docs].map((d) => d.ref))
       .catch(() => alert("Could not delete everything. Try again."));
   });
@@ -627,7 +640,7 @@ async function start() {
     // TTL deletion can lag by ~24h, so filter expired messages in the query.
     const q = query(
       messagesCol,
-      where("roomId", "==", ROOM_ID),
+      where("roomId", "==", myRoom()),
       where("expireAt", ">", Timestamp.now()),
       orderBy("expireAt"),
     );
@@ -661,8 +674,53 @@ async function start() {
       people = snap.docs.map((d) => ({ email: d.id, ...d.data() }));
       renderPeople();
     }, () => {});
+    // "… is typing": one small record per person, refreshed while they type.
+    unsubTyping = roommates().map((u) => onSnapshot(doc(typingCol, u.email), (snap) => {
+      const d = snap.data();
+      // Local receive time, so a wrong phone clock doesn't matter. Ignore a
+      // record left over from an app that closed while typing.
+      const fresh = d && d.typing && d.at && Math.abs(Date.now() - d.at.toMillis()) < 60 * 1000;
+      typingSeen[u.email] = fresh ? Date.now() : 0;
+      renderTyping();
+    }, () => {}));
     beat(true);
   }
+
+  const TYPING_SHOW_MS = 6000; // hide "typing" this long after the last update
+  let unsubTyping = [];
+  let typingSeen = {}; // email -> local time their "typing" last arrived
+  let typingSentAt = 0; // when we last said we are typing (0 = not typing)
+  let typingStop = null;
+
+  $("text").addEventListener("input", () => {
+    if (decoy || !unsubMessages || !auth.currentUser) return;
+    clearTimeout(typingStop);
+    if (!$("text").value.trim()) { setTyping(false); return; }
+    if (Date.now() - typingSentAt > 3000) setTyping(true);
+    typingStop = setTimeout(() => setTyping(false), 4000);
+  });
+
+  function setTyping(on) {
+    if (!auth.currentUser || (!on && !typingSentAt)) return Promise.resolve();
+    if (!on) clearTimeout(typingStop);
+    typingSentAt = on ? Date.now() : 0;
+    return setDoc(doc(typingCol, auth.currentUser.email), { typing: on, at: serverTimestamp() }).catch(() => {});
+  }
+
+  function renderTyping() {
+    const now = Date.now();
+    const names = decoy || !auth.currentUser ? []
+      : roommates().filter((u) => now - (typingSeen[u.email] || 0) < TYPING_SHOW_MS).map((u) => u.name);
+    const el = $("typing");
+    el.hidden = !names.length;
+    if (!names.length) return;
+    el.replaceChildren(names.join(" and ") + (names.length > 1 ? " are typing" : " is typing"));
+    const dots = document.createElement("span");
+    dots.className = "dots";
+    dots.innerHTML = "<i></i><i></i><i></i>"; // fixed markup only
+    el.append(dots);
+  }
+  setInterval(renderTyping, 1000);
 
   function renderMessages() {
     const list = $("messages");
@@ -761,7 +819,7 @@ async function start() {
     if (decoy) state = "read";
     else if (!m.pending && m.createdAt) {
       const ts = m.createdAt.toMillis();
-      const others = USERS.filter((u) => u.email !== m.email);
+      const others = USERS.filter((u) => u.email !== m.email && u.room === roomOf(m.email));
       const r = (u) => receipts[u.email] || { delivered: 0, read: 0 };
       state = "sent";
       if (others.length && others.every((u) => r(u).delivered >= ts)) state = "delivered";
@@ -875,7 +933,7 @@ async function start() {
       return;
     }
     for (const u of USERS) {
-      if (u.email === me) continue;
+      if (u.email === me || u.room !== roomOf(me)) continue;
       const p = people.find((x) => x.email === u.email);
       const seen = p && p.lastSeen ? p.lastSeen.toMillis() : 0;
       const online = !!(p && p.online && now - seen < ONLINE_MS);
@@ -911,6 +969,9 @@ async function start() {
     // Clear the screen right away, then mark offline and sign out.
     decoy = false;
     messages = [];
+    typingSeen = {};
+    clearTimeout(typingStop);
+    $("typing").hidden = true;
     bigImages.clear();
     bigObserver.disconnect();
     $("send-status").hidden = true;
@@ -938,6 +999,9 @@ async function start() {
         unsubPresence();
         unsubReceipts();
         unsubMessages = unsubPresence = unsubReceipts = null;
+        unsubTyping.forEach((u) => u());
+        unsubTyping = [];
+        await setTyping(false);
         await beat(false);
       }
       if (auth.currentUser) await signOut(auth).catch(() => {});

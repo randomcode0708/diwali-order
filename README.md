@@ -59,6 +59,13 @@ Firebase blocks a device for a while after repeated wrong codes, which slows
 guessing, but a 6-digit code is still a short password. Change a code if you
 think it has leaked.
 
+**Test accounts:** Tester A (`testa@chat.invalid`) and Tester B
+(`testb@chat.invalid`) sign in to a separate room, `test`. The rules
+(`isTester()`) keep them out of the real room's messages and "typing"
+records, and the real room never shows them. The app tries their accounts
+first, so testing never counts as a wrong code against a real person.
+Delete them in Authentication → Users if you don't want them.
+
 ## Remove the old order site first
 
 The old Diwali order site used the Realtime Database with open read/write
@@ -167,6 +174,16 @@ Deleting a message deletes its parts, and **Delete chat** deletes every
 part. Big GIFs use the free quota fast (1 GB stored, about 10 GB a month
 downloaded), so delete the chat regularly. Without TTL, nothing is removed
 automatically.
+
+## Typing
+
+While someone types, the other person sees "Saurabh is typing" with
+bouncing dots above the message box. Each person has one `typing/{email}`
+record (`typing`, `at`). It's written when they start typing, every 3 seconds
+while they keep typing, and when they stop for 4 seconds, send, clear the
+box or leave the app. Others hide the line 6 seconds after the last update,
+so it disappears even if an app closes without saying so. Only people in the
+same room can read it.
 
 ## Date lines
 

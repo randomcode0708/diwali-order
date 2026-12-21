@@ -236,3 +236,11 @@ button.danger:disabled { opacity: 0.4; cursor: default; }
   background: #ececec; color: var(--muted); font-size: 13px; border-radius: 4px;
 }
 #send-status { font-size: 13px; color: var(--muted); padding: 0.3rem 0.75rem; }
+
+/* "Saurabh is typing" with bouncing dots */
+#typing { font-size: 12px; color: var(--muted); padding: 0.2rem 0.75rem; }
+#typing .dots { display: inline-flex; gap: 3px; margin-left: 5px; vertical-align: middle; }
+#typing .dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--brand); animation: typing 1.2s infinite ease-in-out; }
+#typing .dots i:nth-child(2) { animation-delay: 0.15s; }
+#typing .dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-3px); opacity: 1; } }
