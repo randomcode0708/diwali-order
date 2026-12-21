@@ -31,10 +31,13 @@ if (!installed) {
 // isMember() in firestore.rules. Test accounts use their own "test" room
 // (see isTester() in firestore.rules), so testing never touches the real one.
 const USERS = [
-  { name: "Saurabh", email: "saurabh@chat.invalid", room: "main" },
-  { name: "Anil", email: "anil@chat.invalid", room: "main" },
-  { name: "Tester A", email: "testa@chat.invalid", room: "test" },
-  { name: "Tester B", email: "testb@chat.invalid", room: "test" },
+  // hint: first character of sha256("email:code"), so a code is only tried
+  // on its own account (wrong tries lock an account for a while). Update it
+  // whenever a code changes: printf 'name@chat.invalid:123456' | sha256sum
+  { name: "Saurabh", email: "saurabh@chat.invalid", room: "main", hint: "f" },
+  { name: "Anil", email: "anil@chat.invalid", room: "main", hint: "b" },
+  { name: "Tester A", email: "testa@chat.invalid", room: "test", hint: "1" },
+  { name: "Tester B", email: "testb@chat.invalid", room: "test", hint: "7" },
 ];
 const roomOf = (email) => (USERS.find((u) => u.email === email) || { room: "main" }).room;
 // A second PIN opens a made-up chat that never touches Firebase. Only its
@@ -174,22 +177,23 @@ async function start() {
     queue = queue.then(async () => {
       if (await sha256(code) === DECOY_PIN_SHA256) { enterDecoy(); return; }
       $("login-error").textContent = "Checking…";
+      // Only accounts whose hint matches are tried. A locked account
+      // doesn't stop the others being tried.
       let ok = false;
-      // Test accounts are tried first, so testing never counts as a wrong
-      // code against a real person's account (Firebase locks an account for
-      // a while after many wrong codes).
-      const order = [...USERS.filter((u) => u.room !== "main"), ...USERS.filter((u) => u.room === "main")];
-      for (const u of order) {
+      let locked = false;
+      for (const u of USERS) {
+        if ((await sha256(u.email + ":" + code))[0] !== u.hint) continue;
         try {
           await signInWithEmailAndPassword(auth, u.email, code);
           ok = true;
           break;
         } catch (err) {
-          if (err.code === "auth/too-many-requests") {
-            $("login-error").textContent = "Too many tries. Wait a few minutes.";
-            return;
-          }
+          if (err.code === "auth/too-many-requests") locked = true;
         }
+      }
+      if (!ok && locked) {
+        $("login-error").textContent = "Too many tries. Wait a few minutes.";
+        return;
       }
       if (!ok) {
         $("login-error").textContent = "Wrong code.";

@@ -42,11 +42,18 @@ rules only let the emails listed in `firestore.rules` read or write, and
 anonymous sign-in is turned off.
 
 **Change someone's code:** Firebase console → Authentication → Users → delete
-the user → **Add user** with the same email and the new code. Access follows
-the email, so nothing else needs changing.
+the user → **Add user** with the same email and the new code. Then update
+that person's `hint` in `USERS` in `public/app.js` to the first character of
+```bash
+printf 'name@chat.invalid:NEWCODE' | sha256sum
+```
+and deploy hosting. Without the new hint, the new code won't be accepted.
 
-Every person's code must be different: the app tries the code against
-each account in turn, so a wrong code counts as a failed try on each.
+Firebase locks an account for a while after several wrong codes. So the app
+tries a code only on accounts whose `hint` matches, which normally means
+just the right one: logging in never counts as a wrong code against someone
+else. The hint gives away one character of a hash, which narrows a guess
+16-fold. Every person's code must be different.
 
 **Add someone:** Authentication → Users → **Add user** (`name@chat.invalid`
 and a 6-digit code). Then add them to `USERS` in `public/app.js` and to the
@@ -63,7 +70,8 @@ think it has leaked.
 (`testb@chat.invalid`) sign in to a separate room, `test`. The rules
 (`isTester()`) keep them out of the real room's messages and "typing"
 records, and the real room never shows them. The app tries their accounts
-first, so testing never counts as a wrong code against a real person.
+only when the code matches their hint, so testing never counts as a wrong
+code against a real person.
 Delete them in Authentication → Users if you don't want them.
 
 ## Remove the old order site first
