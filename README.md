@@ -241,8 +241,13 @@ browser may already have saved the full link in its history. A reload
   and there is no service worker.
 - Send `Cache-Control: no-store` on every route.
 - Keep one URL (`/`).
-- Clear the messages from the screen and sign out whenever the app is hidden
-  or closed. You log in again with your code when you come back.
+- Clear the messages from the screen and sign out whenever the app loses
+  focus, is hidden or is closed, including opening the app switcher or
+  pulling down the notification shade. You log in again with your code when
+  you come back. The app's own pop-ups ("Delete?") and the photo picker don't
+  count. Losing focus is the earliest signal a web page gets, so the picture
+  the phone keeps for its app switcher should show the code screen, but the
+  phone decides when it takes that picture, and a web app can't block it.
 - Delete messages from the server after 24 hours (TTL), and hide them as soon
   as they expire.
 

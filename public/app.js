@@ -133,6 +133,19 @@ async function start() {
   let myRead = 0;
   let queue = Promise.resolve(); // runs login/leave one after another
   let decoy = false; // showing the made-up chat
+  // Pop-ups and pickers the app opens itself take focus away from the page;
+  // that must not count as leaving the app.
+  let picking = false; // photo picker or clipboard prompt open
+  let pickingTimer = null;
+  function setPicking(on) {
+    picking = on;
+    clearTimeout(pickingTimer);
+    // Never longer than 2 minutes, in case the picker closes without telling us.
+    if (on) pickingTimer = setTimeout(() => { picking = false; }, 2 * 60 * 1000);
+  }
+  let ownDialogAt = 0;
+  const ask = (m) => { ownDialogAt = Date.now(); const r = confirm(m); ownDialogAt = Date.now(); return r; };
+  const note = (m) => { ownDialogAt = Date.now(); alert(m); ownDialogAt = Date.now(); };
 
   // Login screen: just a code. The code is tried against each person's
   // account in turn (Firebase checks it); the one it opens decides who you are.
@@ -252,7 +265,7 @@ async function start() {
     setImage(null);
     if (!image || image.length <= MAX_IMAGE_CHARS) {
       if (image) msg.image = image;
-      await addDoc(messagesCol, msg).catch(() => alert("Could not send. Try again."));
+      await addDoc(messagesCol, msg).catch(() => note("Could not send. Try again."));
       return;
     }
     // Big GIF: upload the parts first, then the message that points to them.
@@ -270,7 +283,7 @@ async function start() {
       }
       await setDoc(ref, msg);
     } catch {
-      alert("Could not send the GIF. Try again.");
+      note("Could not send the GIF. Try again.");
     }
     status.hidden = true;
   });
@@ -383,7 +396,7 @@ async function start() {
   async function deleteIds(ids) {
     if (!ids.length) return;
     const n = ids.length === 1 ? "this message" : "these " + ids.length + " messages";
-    if (!confirm("Delete " + n + " for everyone?")) return;
+    if (!ask("Delete " + n + " for everyone?")) return;
     setSelecting(false);
     if (decoy) { messages = messages.filter((m) => !ids.includes(m.id)); renderMessages(); return; }
     const refs = [];
@@ -392,7 +405,7 @@ async function start() {
       const m = messages.find((x) => x.id === id);
       for (let n = 0; m && n < (m.imageParts || 0); n++) refs.push(doc(partsCol, id + "-" + n));
     }
-    await deleteRefs(refs).catch(() => alert("Could not delete. Try again."));
+    await deleteRefs(refs).catch(() => note("Could not delete. Try again."));
   }
 
   async function deleteRefs(refs) {
@@ -475,11 +488,13 @@ async function start() {
 
   $("attach").addEventListener("click", () => {
     openSheet([], [
-      { label: "Photo or GIF from library", run: () => $("file").click() },
+      { label: "Photo or GIF from library", run: () => { setPicking(true); $("file").click(); } },
       { label: "Paste image", run: pasteFromClipboard },
     ]);
   });
+  $("file").addEventListener("cancel", () => setPicking(false));
   $("file").addEventListener("change", () => {
+    setPicking(false);
     const f = $("file").files[0];
     $("file").value = "";
     if (f) useImageFile(f);
@@ -499,13 +514,15 @@ async function start() {
 
   async function pasteFromClipboard() {
     try {
-      for (const item of await navigator.clipboard.read()) {
+      setPicking(true); // iPhone may show a "Paste" prompt
+      const items = await navigator.clipboard.read().finally(() => setTimeout(() => setPicking(false), 1000));
+      for (const item of items) {
         const type = item.types.find((t) => t.startsWith("image/"));
         if (type) { useImageFile(await item.getType(type)); return; }
       }
-      alert("There is no image on the clipboard. Copy a photo or GIF first.");
+      note("There is no image on the clipboard. Copy a photo or GIF first.");
     } catch {
-      alert("Could not read the clipboard. Long-press the message box and choose Paste instead.");
+      note("Could not read the clipboard. Long-press the message box and choose Paste instead.");
     }
   }
 
@@ -514,7 +531,7 @@ async function start() {
       let url;
       if (file.type === "image/gif") {
         if (file.size > MAX_GIF_BYTES) {
-          alert("This GIF is too big (" + (file.size / 1e6).toFixed(1) + " MB). The limit is 10 MB.");
+          note("This GIF is too big (" + (file.size / 1e6).toFixed(1) + " MB). The limit is 10 MB.");
           return;
         }
         url = await readAsDataURL(file); // shrinking would lose the animation
@@ -522,10 +539,10 @@ async function start() {
         url = await readAsDataURL(file);
         if (url.length > MAX_IMAGE_CHARS || !safeImage(url)) url = await shrink(file);
       }
-      if (!safeImage(url)) { alert("This kind of image can't be sent."); return; }
+      if (!safeImage(url)) { note("This kind of image can't be sent."); return; }
       setImage(url);
     } catch {
-      alert("Could not open that image.");
+      note("Could not open that image.");
     }
   }
 
@@ -597,7 +614,7 @@ async function start() {
 
   function jumpTo(id) {
     const li = [...$("messages").querySelectorAll("li[data-id]")].find((x) => x.dataset.id === id);
-    if (!li) { alert("The original message is no longer here."); return; }
+    if (!li) { note("The original message is no longer here."); return; }
     li.scrollIntoView({ behavior: "smooth", block: "center" });
     li.classList.add("flash");
     setTimeout(() => li.classList.remove("flash"), 1500);
@@ -605,19 +622,29 @@ async function start() {
 
   $("delete").addEventListener("click", async () => {
     if (decoy) {
-      if (confirm("Delete every message for everyone?")) { messages = []; renderMessages(); }
+      if (ask("Delete every message for everyone?")) { messages = []; renderMessages(); }
       return;
     }
-    if (!unsubMessages || !confirm("Delete every message for everyone?")) return;
+    if (!unsubMessages || !ask("Delete every message for everyone?")) return;
     // No expireAt filter here: expired but not yet removed messages go too.
     const snap = await getDocs(query(messagesCol, where("roomId", "==", myRoom())));
     // Big GIFs' parts, orphans included.
     const parts = await getDocs(query(partsCol, where("roomId", "==", myRoom())));
     await deleteRefs([...snap.docs, ...parts.docs].map((d) => d.ref))
-      .catch(() => alert("Could not delete everything. Try again."));
+      .catch(() => note("Could not delete everything. Try again."));
   });
 
   // Leave no trace when the app is hidden or closed: clear and sign out.
+  // Phones take a picture of the screen for the app switcher as soon as the
+  // app loses focus, which can be before it is "hidden", and a quick swipe to
+  // the switcher and back may never hide it. So losing focus also signs out,
+  // except for the app's own pop-ups and the photo picker.
+  addEventListener("blur", (e) => {
+    if (e.target !== window) return;
+    if (picking || Date.now() - ownDialogAt < 1500) return;
+    leave();
+  });
+  addEventListener("focus", () => { if (picking) setTimeout(() => setPicking(false), 1000); });
   addEventListener("pagehide", leave);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") leave();
