@@ -245,9 +245,12 @@ browser may already have saved the full link in its history. A reload
   focus, is hidden or is closed, including opening the app switcher or
   pulling down the notification shade. You log in again with your code when
   you come back. The app's own pop-ups ("Delete?") and the photo picker don't
-  count. Losing focus is the earliest signal a web page gets, so the picture
-  the phone keeps for its app switcher should show the code screen, but the
-  phone decides when it takes that picture, and a web app can't block it.
+  count.
+- Blur the chat after 10 seconds without touching or typing ("Tap to
+  continue"; one tap brings it back). On iPhone the app switcher picture is
+  taken before a web page can react, so leaving the app can't hide what was
+  on screen. Pausing for a moment before swiping means the picture shows only
+  the blur. A web app can't block that picture itself.
 - Delete messages from the server after 24 hours (TTL), and hide them as soon
   as they expire.
 

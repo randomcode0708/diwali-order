@@ -646,6 +646,32 @@ async function start() {
   });
   addEventListener("focus", () => { if (picking) setTimeout(() => setPicking(false), 1000); });
   addEventListener("pagehide", leave);
+
+  // iPhone takes its app switcher picture before a web page can react, so
+  // the chat is blurred after a short time without touching or typing. If
+  // you pause before swiping, the picture shows only the blur.
+  const IDLE_MS = 10 * 1000;
+  let idleTimer = null;
+  function active() {
+    clearTimeout(idleTimer);
+    if (!$("chat").hidden && $("veil").hidden) idleTimer = setTimeout(veil, IDLE_MS);
+  }
+  function veil() {
+    if ($("chat").hidden) return;
+    closeSheet();
+    $("veil").hidden = false;
+  }
+  $("veil").addEventListener("pointerup", (e) => {
+    e.preventDefault();
+    $("veil").hidden = true;
+    active();
+    markRead();
+  });
+  $("veil").addEventListener("pointerdown", (e) => e.preventDefault());
+  for (const ev of ["pointerdown", "keydown", "input", "wheel", "touchmove"]) {
+    document.addEventListener(ev, active, { passive: true, capture: true });
+  }
+  new MutationObserver(active).observe($("chat"), { attributes: true, attributeFilter: ["hidden"] });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") leave();
   });
@@ -881,6 +907,7 @@ async function start() {
   // Newest message from someone else that is on screen while the app is in
   // focus. Messages scrolled out of view do not count as read.
   function markRead() {
+    if (!$("veil").hidden) return; // covered: nothing is readable
     if (!receiptsLoaded || !auth.currentUser) return;
     if (document.visibilityState !== "visible" || !document.hasFocus()) return;
     const list = $("messages");
@@ -1000,6 +1027,8 @@ async function start() {
     // Clear the screen right away, then mark offline and sign out.
     decoy = false;
     messages = [];
+    clearTimeout(idleTimer);
+    $("veil").hidden = true;
     typingSeen = {};
     clearTimeout(typingStop);
     $("typing").hidden = true;
