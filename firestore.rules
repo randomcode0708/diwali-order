@@ -25,28 +25,20 @@ service cloud.firestore {
       // Create: own uid and email, 1-1000 characters, expireAt a future
       // timestamp no more than 25 hours ahead (retention is 24 hours).
       allow create: if isMember()
-        && request.resource.data.keys().hasOnly(['roomId', 'uid', 'email', 'text', 'createdAt', 'expireAt', 'replyTo', 'image', 'imageParts', 'videoParts'])
+        && request.resource.data.keys().hasOnly(['roomId', 'uid', 'email', 'text', 'createdAt', 'expireAt', 'replyTo', 'image', 'imageParts'])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.email == request.auth.token.email
         && inMyRoom(request.resource.data.roomId)
         && request.resource.data.text is string
         // Text may be empty only when the message carries an image.
         && (request.resource.data.text.size() > 0 || 'image' in request.resource.data
-            || 'imageParts' in request.resource.data
-            || 'videoParts' in request.resource.data)
+            || 'imageParts' in request.resource.data)
         // Big GIF stored in 2-16 documents in /parts (never both kinds).
         && (!('imageParts' in request.resource.data) || (
           !('image' in request.resource.data)
           && request.resource.data.imageParts is int
           && request.resource.data.imageParts >= 2
           && request.resource.data.imageParts <= 16))
-        // Video stored in 1-16 documents in /parts (never with an image).
-        && (!('videoParts' in request.resource.data) || (
-          !('image' in request.resource.data)
-          && !('imageParts' in request.resource.data)
-          && request.resource.data.videoParts is int
-          && request.resource.data.videoParts >= 1
-          && request.resource.data.videoParts <= 16))
         // Optional photo/GIF stored inline as a data: URL (raster types only).
         && (!('image' in request.resource.data) || (
           request.resource.data.image is string

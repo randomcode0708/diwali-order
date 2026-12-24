@@ -89,7 +89,7 @@
       <button type="button" id="attach" title="Send a photo or GIF" aria-label="Send a photo or GIF">
         <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 3h11A2.5 2.5 0 0 1 18 5.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 2 14.5v-9A2.5 2.5 0 0 1 4.5 3Zm0 1.2c-.7 0-1.3.6-1.3 1.3v7.6l3.4-3.4a1 1 0 0 1 1.4 0l1.6 1.6 3.4-3.4a1 1 0 0 1 1.4 0l1.4 1.4V5.5c0-.7-.6-1.3-1.3-1.3h-11Zm11 11.6c.7 0 1.3-.6 1.3-1.3v-1.8l-2.1-2.1-4.1 4.1-2.3-2.3-3.8 3.4h11ZM7 6a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z"/></svg>
       </button>
-      <input id="file" type="file" accept="image/*,video/*" hidden>
+      <input id="file" type="file" accept="image/*" hidden>
       <input id="text" type="text" placeholder="Type a message" maxlength="1000"
              autocomplete="off" autocorrect="off" spellcheck="false">
       <button type="submit" id="send" title="Send" aria-label="Send">
@@ -109,7 +109,7 @@
   </div>
 
   <!-- Full-size image -->
-  <div id="viewer" hidden></div>
+  <div id="viewer" hidden><img alt=""></div>
 
   <script type="module" src="/app.js"></script>
 </body>
