@@ -171,17 +171,30 @@ preview appears above the box; add a caption or just send.
 Images are stored as `data:` URLs (only GIF, PNG, JPEG or WebP), because
 Firebase Storage needs the paid plan. A Firestore document is limited to
 1 MiB, so up to about 700 KB goes inside the message (field `image`).
-Photos are shrunk automatically to fit. GIFs can't be shrunk without losing
-the animation, so a GIF up to 10 MB is split into documents of 900,000
-characters in `parts/{messageId}-{n}`, and the message stores how many
-(`imageParts`). Parts are uploaded first, then the message. Other people's
-apps download a big GIF only when it scrolls into view, and keep it in
-memory until the app is hidden.
+Photos are shrunk automatically to about 300 KB. GIFs can't be shrunk
+without losing the animation, so a GIF up to 2 MB is split into documents
+of 900,000 characters in `parts/{messageId}-{n}`, and the message stores how
+many (`imageParts`). Parts are uploaded first, then the message. Other
+people's apps download a big GIF only when it scrolls into view, and keep it
+in memory until the app is hidden. Videos can't be sent.
+
+**Why the limits are small:** the `chat` database is Firestore's Enterprise
+edition, which counts usage by size. The free plan allows about 20,000 write
+units a day (one per KB, about 20 MB of uploads in total) and 50,000 read
+units (one per 4 KB). Images are stored as text, which is a third bigger
+than the file, so a 2 MB GIF uses about 2,700 write units. When the day's
+allowance runs out, nothing can be sent, and online status and ticks stop
+updating, until it resets at midnight US Pacific time.
+
+**Viewing only:** photos and GIFs sit under a transparent cover, so a long
+press or right-click shows the app's own menu, never "Save image", and they
+can't be dragged out. The large viewer works the same way. This stops the
+easy ways to save, not screenshots or screen recording, and someone
+technical can still get the data out of the browser.
 
 Deleting a message deletes its parts, and **Delete chat** deletes every
-part. Big GIFs use the free quota fast (1 GB stored, about 10 GB a month
-downloaded), so delete the chat regularly. Without TTL, nothing is removed
-automatically.
+part. Without TTL, nothing is removed automatically, so delete the chat
+regularly.
 
 ## Typing
 

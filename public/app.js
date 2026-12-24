@@ -351,7 +351,7 @@ async function start() {
   $("messages").addEventListener("pointerdown", (e) => {
     const li = e.target.closest("li[data-id]");
     if (!li || e.button > 0) { press = null; return; }
-    press = { li, x: e.clientX, y: e.clientY, held: false };
+    press = { li, x: e.clientX, y: e.clientY, held: false, t: e.timeStamp };
     clearTimeout(holdTimer);
     holdTimer = setTimeout(() => {
       if (!press || selecting) return;
@@ -371,7 +371,11 @@ async function start() {
     clearTimeout(holdTimer);
     const p = press;
     press = null;
-    if (!p || p.held) return;
+    if (!p) return;
+    // A busy phone can run the hold timer before a quick tap's release is
+    // handled. If the finger was really down under 400 ms, it was a tap.
+    if (p.held && e.timeStamp - p.t < 400) closeSheet();
+    else if (p.held) return;
     if (selecting) { toggleSelected(p.li.dataset.id); return; }
     if (e.target.closest("a")) return; // links open as normal
     const quote = e.target.closest(".quote");
@@ -442,9 +446,14 @@ async function start() {
 
   // ---- Photos and GIFs, as data: URLs. Up to ~700 KB goes inside the
   // message (Firestore's limit is 1 MiB a document). Bigger GIFs, up to
-  // 10 MB, are split into parts and only downloaded when shown on screen.
+  // 2 MB, are split into parts and only downloaded when shown on screen.
+  // Images are only ever shown, never offered for saving: no long-press or
+  // right-click "Save image", no dragging out.
   const MAX_IMAGE_CHARS = 950000; // about 700 KB of image
-  const MAX_GIF_BYTES = 10 * 1000 * 1000;
+  // The free plan allows about 20 MB of database writes a day in total
+  // (counted per KB), so big files are kept small.
+  const MAX_GIF_BYTES = 2 * 1000 * 1000;
+  const PHOTO_CHARS = 400000; // photos are shrunk to about 300 KB
   const PART_CHARS = 900000;
   const MAX_BIG_CHARS = 16 * PART_CHARS;
   let pendingImage = null;
@@ -475,12 +484,24 @@ async function start() {
     }
   }
 
+  // The image sits under a transparent cover, so a long press or
+  // right-click lands on the cover and never offers "Save image".
   function imgEl(url) {
+    const w = document.createElement("span");
+    w.className = "media";
     const img = document.createElement("img");
     img.className = "msg-img";
     img.alt = "";
+    img.draggable = false;
     img.src = url;
-    return img;
+    w.append(img);
+    return w;
+  }
+
+  for (const ev of ["contextmenu", "dragstart", "copy"]) {
+    document.addEventListener(ev, (e) => {
+      if (e.target.closest && e.target.closest(".media, #viewer, #attach-bar")) e.preventDefault();
+    });
   }
 
   // A message's image: inline, or a big GIF already downloaded.
@@ -531,13 +552,13 @@ async function start() {
       let url;
       if (file.type === "image/gif") {
         if (file.size > MAX_GIF_BYTES) {
-          note("This GIF is too big (" + (file.size / 1e6).toFixed(1) + " MB). The limit is 10 MB.");
+          note("This GIF is too big (" + (file.size / 1e6).toFixed(1) + " MB). The limit is 2 MB.");
           return;
         }
         url = await readAsDataURL(file); // shrinking would lose the animation
       } else {
         url = await readAsDataURL(file);
-        if (url.length > MAX_IMAGE_CHARS || !safeImage(url)) url = await shrink(file);
+        if (url.length > PHOTO_CHARS || !safeImage(url)) url = await shrink(file);
       }
       if (!safeImage(url)) { note("This kind of image can't be sent."); return; }
       setImage(url);
@@ -565,7 +586,7 @@ async function start() {
       c.height = Math.round(img.height * k);
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       const url = c.toDataURL("image/jpeg", q);
-      if (url.length <= MAX_IMAGE_CHARS) return url;
+      if (url.length <= PHOTO_CHARS) return url;
     }
     throw new Error("too big");
   }
@@ -584,7 +605,9 @@ async function start() {
   }
 
   function view(url) {
-    $("viewer").querySelector("img").src = url;
+    const img = $("viewer").querySelector("img");
+    img.draggable = false;
+    img.src = url;
     $("viewer").hidden = false;
   }
   $("viewer").addEventListener("click", () => {
