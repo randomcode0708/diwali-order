@@ -240,7 +240,8 @@ async function start() {
       const m = { id: "d" + Date.now(), email: DECOY_ME, text: text.slice(0, 1000),
         createdAt: fakeTime(Date.now()), expireAt: fakeTime(8.64e15) };
       if (replyTo) m.replyTo = replyTo;
-      if (pendingImage) m.image = pendingImage;
+      if (pendingImage && isVideo(pendingImage)) { m.videoParts = 1; bigImages.set(m.id, pendingImage); }
+      else if (pendingImage) m.image = pendingImage;
       setReply(null);
       setImage(null);
       messages.push(m);
@@ -263,27 +264,29 @@ async function start() {
     const image = pendingImage;
     setReply(null);
     setImage(null);
-    if (!image || image.length <= MAX_IMAGE_CHARS) {
+    const video = !!image && isVideo(image);
+    if (!image || (!video && image.length <= MAX_IMAGE_CHARS)) {
       if (image) msg.image = image;
       await addDoc(messagesCol, msg).catch(() => note("Could not send. Try again."));
       return;
     }
-    // Big GIF: upload the parts first, then the message that points to them.
+    // Video or big GIF: upload the parts first, then the message that points to them.
     const ref = doc(messagesCol);
     const parts = [];
     for (let i = 0; i < image.length; i += PART_CHARS) parts.push(image.slice(i, i + PART_CHARS));
-    msg.imageParts = parts.length;
+    msg[video ? "videoParts" : "imageParts"] = parts.length;
+    const what = video ? "video" : "GIF";
     bigImages.set(ref.id, image); // the sender sees it straight away
     const status = $("send-status");
     try {
       for (let i = 0; i < parts.length; i++) {
         status.hidden = false;
-        status.textContent = "Sending GIF… " + Math.round((i / parts.length) * 100) + "%";
+        status.textContent = "Sending " + what + "… " + Math.round((i / parts.length) * 100) + "%";
         await setDoc(doc(partsCol, ref.id + "-" + i), { email: msg.email, roomId: msg.roomId, data: parts[i], expireAt: msg.expireAt });
       }
       await setDoc(ref, msg);
     } catch {
-      note("Could not send the GIF. Try again.");
+      note("Could not send the " + what + ". Try again.");
     }
     status.hidden = true;
   });
@@ -322,6 +325,7 @@ async function start() {
       items.push({ label: "Copy text", run: () => navigator.clipboard.writeText(m.text).catch(() => {}) });
     }
     if (imageOf(m)) items.push({ label: "View image", run: () => view(imageOf(m)) });
+    if (m.videoParts && bigImages.has(m.id)) items.push({ label: "View video", run: () => viewVideo(m.id) });
     items.push({ label: "Select", run: () => { setSelecting(true); toggleSelected(id, true); } });
     items.push({ label: "Delete for everyone", danger: true, run: () => deleteIds([id]) });
     const preview = quoteParts(quoteOf(m));
@@ -329,7 +333,7 @@ async function start() {
   }
 
   function quoteOf(m) {
-    const label = m.imageParts ? "GIF"
+    const label = m.videoParts ? "Video" : m.imageParts ? "GIF"
       : safeImage(m.image) ? (m.image.startsWith("data:image/gif") ? "GIF" : "Photo") : "";
     const text = m.text || label;
     return { id: m.id, email: m.email || m.code || "", text: (label && m.text ? label + ": " : "") .concat(text).slice(0, 100) };
@@ -374,6 +378,8 @@ async function start() {
     if (!p || p.held) return;
     if (selecting) { toggleSelected(p.li.dataset.id); return; }
     if (e.target.closest("a")) return; // links open as normal
+    const vid = e.target.closest(".media.video");
+    if (vid) { togglePlay(vid); return; }
     const quote = e.target.closest(".quote");
     if (quote) { jumpTo(quote.dataset.id); return; }
     messageMenu(p.li.dataset.id);
@@ -403,7 +409,7 @@ async function start() {
     for (const id of ids) {
       refs.push(doc(messagesCol, id));
       const m = messages.find((x) => x.id === id);
-      for (let n = 0; m && n < (m.imageParts || 0); n++) refs.push(doc(partsCol, id + "-" + n));
+      for (let n = 0; m && n < (m.imageParts || m.videoParts || 0); n++) refs.push(doc(partsCol, id + "-" + n));
     }
     await deleteRefs(refs).catch(() => note("Could not delete. Try again."));
   }
@@ -440,11 +446,17 @@ async function start() {
     $("select-delete").disabled = selected.size === 0;
   }
 
-  // ---- Photos and GIFs, as data: URLs. Up to ~700 KB goes inside the
-  // message (Firestore's limit is 1 MiB a document). Bigger GIFs, up to
-  // 10 MB, are split into parts and only downloaded when shown on screen.
+  // ---- Photos, GIFs and videos, as data: URLs. Up to ~700 KB of image goes
+  // inside the message (Firestore's limit is 1 MiB a document). Videos and
+  // bigger GIFs, up to 10 MB, are split into parts and only downloaded when
+  // shown on screen. Media is only ever shown, never offered for saving: no
+  // download or save options, no long-press menu, no dragging out.
   const MAX_IMAGE_CHARS = 950000; // about 700 KB of image
   const MAX_GIF_BYTES = 10 * 1000 * 1000;
+  const MAX_VIDEO_BYTES = 10 * 1000 * 1000;
+  const isVideo = (url) => typeof url === "string" && url.startsWith("data:video/");
+  const videoEls = new Map(); // messageId -> player, kept so playback survives re-renders
+  const blobUrls = new Map(); // messageId -> blob: URL of a video
   const PART_CHARS = 900000;
   const MAX_BIG_CHARS = 16 * PART_CHARS;
   let pendingImage = null;
@@ -460,35 +472,100 @@ async function start() {
     try {
       const snaps = await Promise.all([...Array(n).keys()].map((i) => getDoc(doc(partsCol, id + "-" + i))));
       const url = snaps.map((d) => (d.exists() ? d.data().data : "")).join("");
-      if (!safeImage(url)) throw new Error("bad");
+      if (!safeImage(url) && !safeVideo(url)) throw new Error("bad");
       if (!messages.some((m) => m.id === id)) return; // signed out or deleted meanwhile
       bigImages.set(id, url);
       for (const ph of $("messages").querySelectorAll(".msg-img.loading")) {
-        if (ph.dataset.big === id) ph.replaceWith(imgEl(url));
+        if (ph.dataset.big === id) ph.replaceWith(isVideo(url) ? videoEl(id, url) : imgEl(url));
       }
     } catch {
       for (const ph of $("messages").querySelectorAll(".msg-img.loading")) {
-        if (ph.dataset.big === id) ph.textContent = "GIF unavailable";
+        if (ph.dataset.big === id) ph.textContent = ph.dataset.kind + " unavailable";
       }
     } finally {
       loadingBig.delete(id);
     }
   }
 
+  // An image inside a wrapper with a transparent cover on top, so a long
+  // press or right-click lands on the cover and never offers "Save image".
   function imgEl(url) {
+    const w = document.createElement("span");
+    w.className = "media";
     const img = document.createElement("img");
     img.className = "msg-img";
     img.alt = "";
+    img.draggable = false;
     img.src = url;
-    return img;
+    w.append(img);
+    return w;
+  }
+
+  // Video player without the browser's controls (they include download,
+  // full screen with share/save, picture-in-picture and casting). Tap plays
+  // and pauses.
+  function videoEl(id, url) {
+    if (videoEls.has(id)) return videoEls.get(id);
+    if (!blobUrls.has(id)) blobUrls.set(id, URL.createObjectURL(dataUrlToBlob(url)));
+    const w = document.createElement("span");
+    w.className = "media video";
+    w.dataset.id = id;
+    const v = makeVideo(blobUrls.get(id) + "#t=0.1"); // #t: show a first frame
+    const play = document.createElement("span");
+    play.className = "play";
+    v.addEventListener("play", () => w.classList.add("playing"));
+    v.addEventListener("pause", () => w.classList.remove("playing"));
+    v.addEventListener("ended", () => w.classList.remove("playing"));
+    w.append(v, play);
+    videoEls.set(id, w);
+    return w;
+  }
+
+  function makeVideo(src) {
+    const v = document.createElement("video");
+    v.className = "msg-img";
+    v.playsInline = true;
+    v.setAttribute("playsinline", "");
+    v.setAttribute("webkit-playsinline", "");
+    v.preload = "metadata";
+    v.disablePictureInPicture = true;
+    v.disableRemotePlayback = true;
+    v.setAttribute("x-webkit-airplay", "deny");
+    v.setAttribute("controlslist", "nodownload nofullscreen noremoteplayback noplaybackrate");
+    v.draggable = false;
+    v.src = src;
+    return v;
+  }
+
+  function togglePlay(w) {
+    const v = w.querySelector("video");
+    if (v.paused) {
+      for (const other of videoEls.values()) if (other !== w) other.querySelector("video").pause();
+      v.play().catch(() => {});
+    } else v.pause();
+  }
+
+  function dataUrlToBlob(url) {
+    const [head, b64] = url.split(",");
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: head.slice(5, head.indexOf(";")) });
   }
 
   // A message's image: inline, or a big GIF already downloaded.
-  const imageOf = (m) => (safeImage(m.image) ? m.image : bigImages.get(m.id) || null);
+  const imageOf = (m) => (m.videoParts ? null : safeImage(m.image) ? m.image : bigImages.get(m.id) || null);
+
+  // No "Save image", copying or dragging out of media anywhere in the app.
+  for (const ev of ["contextmenu", "dragstart", "copy"]) {
+    document.addEventListener(ev, (e) => {
+      if (e.target.closest && e.target.closest(".media, #viewer, #attach-bar")) e.preventDefault();
+    });
+  }
 
   $("attach").addEventListener("click", () => {
     openSheet([], [
-      { label: "Photo or GIF from library", run: () => { setPicking(true); $("file").click(); } },
+      { label: "Photo, video or GIF from library", run: () => { setPicking(true); $("file").click(); } },
       { label: "Paste image", run: pasteFromClipboard },
     ]);
   });
@@ -508,7 +585,7 @@ async function start() {
   // Drag and drop on a computer.
   $("chat").addEventListener("dragover", (e) => e.preventDefault());
   $("chat").addEventListener("drop", (e) => {
-    const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/"));
+    const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/") || x.type.startsWith("video/"));
     if (f) { e.preventDefault(); useImageFile(f); }
   });
 
@@ -529,6 +606,16 @@ async function start() {
   async function useImageFile(file) {
     try {
       let url;
+      if (file.type.startsWith("video/")) {
+        if (file.size > MAX_VIDEO_BYTES) {
+          note("This video is too big (" + (file.size / 1e6).toFixed(1) + " MB). The limit is 10 MB, about 30-60 seconds.");
+          return;
+        }
+        url = await readAsDataURL(file);
+        if (!safeVideo(url)) { note("This kind of video can't be sent."); return; }
+        setImage(url);
+        return;
+      }
       if (file.type === "image/gif") {
         if (file.size > MAX_GIF_BYTES) {
           note("This GIF is too big (" + (file.size / 1e6).toFixed(1) + " MB). The limit is 10 MB.");
@@ -542,7 +629,7 @@ async function start() {
       if (!safeImage(url)) { note("This kind of image can't be sent."); return; }
       setImage(url);
     } catch {
-      note("Could not open that image.");
+      note("Could not open that file.");
     }
   }
 
@@ -573,8 +660,19 @@ async function start() {
   function setImage(url) {
     pendingImage = url;
     $("attach-bar").hidden = !url;
-    if (url) { $("attach-preview").src = url; $("text").focus(); }
+    const video = isVideo(url);
+    $("attach-preview").hidden = video;
+    $("attach-bar").querySelector(".note").textContent = video
+      ? "Video (" + (url.length * 0.75 / 1e6).toFixed(1) + " MB). Add a caption or tap send"
+      : "Add a caption or tap send";
+    if (url && !video) $("attach-preview").src = url;
     else $("attach-preview").removeAttribute("src");
+    if (url) $("text").focus();
+  }
+
+  function safeVideo(url) {
+    return typeof url === "string" && url.length <= MAX_BIG_CHARS
+      && /^data:video\/(mp4|quicktime|webm|x-m4v);base64,[A-Za-z0-9+/=]+$/.test(url);
   }
 
   // Only plain raster images in a data: URL are ever shown (never SVG or links).
@@ -584,13 +682,26 @@ async function start() {
   }
 
   function view(url) {
-    $("viewer").querySelector("img").src = url;
+    const img = document.createElement("img");
+    img.alt = "";
+    img.draggable = false;
+    img.src = url;
+    $("viewer").replaceChildren(img);
     $("viewer").hidden = false;
   }
-  $("viewer").addEventListener("click", () => {
+  // Bigger view of a video, still without the browser's controls.
+  function viewVideo(id) {
+    for (const w of videoEls.values()) w.querySelector("video").pause();
+    const v = makeVideo(blobUrls.get(id));
+    $("viewer").replaceChildren(v);
+    $("viewer").hidden = false;
+    v.play().catch(() => {});
+  }
+  function closeViewer() {
     $("viewer").hidden = true;
-    $("viewer").querySelector("img").removeAttribute("src");
-  });
+    $("viewer").replaceChildren();
+  }
+  $("viewer").addEventListener("click", closeViewer);
 
   $("reply-cancel").addEventListener("click", () => setReply(null));
 
@@ -809,13 +920,15 @@ async function start() {
         q.append(...quoteParts(m.replyTo));
         bubble.append(q);
       }
-      if (imageOf(m)) bubble.append(imgEl(imageOf(m)));
-      else if (m.imageParts) {
+      if (m.videoParts && bigImages.has(m.id)) bubble.append(videoEl(m.id, bigImages.get(m.id)));
+      else if (imageOf(m)) bubble.append(imgEl(imageOf(m)));
+      else if (m.imageParts || m.videoParts) {
         const ph = document.createElement("div");
         ph.className = "msg-img loading";
         ph.dataset.big = m.id;
-        ph.dataset.parts = m.imageParts;
-        ph.textContent = "GIF · loading…";
+        ph.dataset.parts = m.imageParts || m.videoParts;
+        ph.dataset.kind = m.videoParts ? "Video" : "GIF";
+        ph.textContent = ph.dataset.kind + " · loading…";
         bubble.append(ph);
         bigObserver.observe(ph);
       }
@@ -1004,6 +1117,10 @@ async function start() {
     clearTimeout(typingStop);
     $("typing").hidden = true;
     bigImages.clear();
+    for (const w of videoEls.values()) w.querySelector("video").pause();
+    videoEls.clear();
+    for (const u of blobUrls.values()) URL.revokeObjectURL(u);
+    blobUrls.clear();
     bigObserver.disconnect();
     $("send-status").hidden = true;
     people = [];
@@ -1019,7 +1136,7 @@ async function start() {
     setImage(null);
     setSelecting(false);
     closeSheet();
-    $("viewer").hidden = true;
+    closeViewer();
     clearCode();
     $("chat").hidden = true;
     $("login-error").textContent = "";
