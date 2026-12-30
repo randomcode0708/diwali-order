@@ -186,6 +186,11 @@ than the file, so a 2 MB GIF uses about 2,700 write units. When the day's
 allowance runs out, nothing can be sent, and online status and ticks stop
 updating, until it resets at midnight US Pacific time.
 
+**Blurred until tapped:** photos and GIFs show blurred in the chat with
+"Tap to view", and so does the preview before sending. A tap opens the image
+clear in the full-screen viewer; tapping the viewer closes it and the image
+is blurred again. Holding an image opens the message menu.
+
 **Viewing only:** photos and GIFs sit under a transparent cover, so a long
 press or right-click shows the app's own menu, never "Save image", and they
 can't be dragged out. The large viewer works the same way. This stops the

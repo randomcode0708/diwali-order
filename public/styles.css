@@ -251,3 +251,12 @@ button.danger:disabled { opacity: 0.4; cursor: default; }
 .media .msg-img { max-width: 100%; }
 .media img, #viewer img { pointer-events: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #viewer, #attach-bar { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* Photos and GIFs are blurred until tapped; the viewer shows them clear. */
+.media { overflow: hidden; border-radius: 4px; display: block; width: fit-content; margin: 0.15rem 0 0.25rem; }
+.media .msg-img { margin: 0; filter: blur(22px); transform: scale(1.1); }
+.media::after {
+  content: "Tap to view"; display: flex; align-items: center; justify-content: center;
+  color: #fff; font-size: 13px; font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+#attach-preview { filter: blur(8px); }

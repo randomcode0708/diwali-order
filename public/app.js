@@ -378,6 +378,11 @@ async function start() {
     else if (p.held) return;
     if (selecting) { toggleSelected(p.li.dataset.id); return; }
     if (e.target.closest("a")) return; // links open as normal
+    // Photos are blurred in the chat; a tap opens them clear in the viewer.
+    if (e.target.closest(".media")) {
+      const m = messages.find((x) => x.id === p.li.dataset.id);
+      if (m && imageOf(m)) { view(imageOf(m)); return; }
+    }
     const quote = e.target.closest(".quote");
     if (quote) { jumpTo(quote.dataset.id); return; }
     messageMenu(p.li.dataset.id);
@@ -609,8 +614,12 @@ async function start() {
     img.draggable = false;
     img.src = url;
     $("viewer").hidden = false;
+    viewerOpenedAt = Date.now();
   }
+  let viewerOpenedAt = 0;
   $("viewer").addEventListener("click", () => {
+    // The tap that opened the viewer can also "click" it; ignore that one.
+    if (Date.now() - viewerOpenedAt < 400) return;
     $("viewer").hidden = true;
     $("viewer").querySelector("img").removeAttribute("src");
   });
